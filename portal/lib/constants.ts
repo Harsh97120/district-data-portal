@@ -83,6 +83,9 @@ export const METRIC_LABELS: Record<string, { label: string; unit: string; descri
   clean_cooking_fuel:   { label: "Clean Cooking Fuel",      unit: "%",            description: "Households using clean cooking fuel", direction: "positive", weight: 1.8 },
   housing_solid:        { label: "Pucca/Solid Housing",     unit: "%",            description: "Households living in pucca/solid structures", direction: "positive", weight: 1.5 },
   internet_access:      { label: "Internet Access",         unit: "%",            description: "Women who have ever used the internet", direction: "positive", weight: 1.2 },
+
+  // Multidimensional Poverty Index (MPI)
+  mpi_hcr:              { label: "Multidimensional Poverty (MPI)", unit: "%",       description: "Proportion of population living in multidimensional poverty (NITI Aayog MPI)", direction: "negative", weight: 2.5 },
 };
 
 export const INDICATOR_CATEGORIES = {
@@ -111,6 +114,14 @@ export const INDICATOR_CATEGORIES = {
     indicators: ["electricity_access", "drinking_water_improved", "sanitation_facility_improved", "clean_cooking_fuel", "housing_solid", "internet_access"],
   }
 } as const;
+
+// ─── 4 Core Development Fields / Dimensions ──────────────────────────────────
+export const CORE_DEVELOPMENT_CATEGORIES = [
+  "health",
+  "nutrition",
+  "women",
+  "education",
+] as const;
 
 // The 5 fields to show in the district detail panel and bar chart
 export const PRIMARY_METRICS = [

@@ -1,17 +1,7 @@
 "use client";
 
-import {
-  Radar,
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  ResponsiveContainer,
-  Legend,
-  Tooltip,
-} from "recharts";
+import { useMemo } from "react";
 import type { DistrictMetrics } from "@/lib/types/district";
-import { useTheme } from "@/lib/ThemeContext";
 import mpiDatasetRaw from "@/public/data/mpi-data.json";
 
 interface DistrictFingerprintProps {
@@ -56,21 +46,14 @@ const mpiDataset = mpiDatasetRaw as unknown as {
   districts: Record<string, MpiDistrictData>;
 };
 
-function formatPopulation(num: number): string {
-  if (!num || isNaN(num)) return "NA";
-  if (num >= 10000000) return `${(num / 10000000).toFixed(2)} Cr`;
-  if (num >= 100000) return `${(num / 100000).toFixed(2)} Lakh`;
-  if (num >= 1000) return `${(num / 1000).toFixed(1)}k`;
-  return num.toLocaleString("en-IN");
-}
-
 export default function DistrictFingerprint({ district }: DistrictFingerprintProps) {
-  const { theme } = useTheme();
-
   // Look up district in official MPI dataset
-  const mpiInfo = mpiDataset.districts[district.district_id] ||
+  const mpiInfo =
+    mpiDataset.districts[district.district_id] ||
     Object.values(mpiDataset.districts).find(
-      (d) => d.district_name.toLowerCase() === district.district_name.toLowerCase() && d.state_code === district.state_code
+      (d) =>
+        d.district_name.toLowerCase() === district.district_name.toLowerCase() &&
+        d.state_code.toUpperCase() === (district.state_code || "").toUpperCase()
     ) || {
       district_id: district.district_id,
       district_name: district.district_name,
@@ -90,40 +73,45 @@ export default function DistrictFingerprint({ district }: DistrictFingerprintPro
       is_exact_match: false,
     };
 
-  const stateInfo = mpiDataset.states[district.state_code] || {
-    state_code: district.state_code,
-    mpi_hcr: mpiInfo.state_mpi_hcr,
-    literacy_rate: 68.0,
-    workforce_rate: 41.0,
-    internet_access_pct: 8.0,
-  };
+  // Compute National and State-wise rankings based on MPI HCR (lowest poverty rate = Rank 1)
+  const { nationalRank, totalNationalDistricts, stateRank, totalStateDistricts } = useMemo(() => {
+    const allDistricts = Object.values(mpiDataset.districts).filter(
+      (d) => typeof d.mpi_hcr === "number"
+    );
 
-  // Freedom from Poverty (100 - MPI HCR) for radar chart (higher is better)
-  const distNonPoor = parseFloat(Math.max(0, 100 - (mpiInfo.mpi_hcr ?? mpiInfo.state_mpi_hcr ?? 15)).toFixed(1));
-  const stateNonPoor = parseFloat(Math.max(0, 100 - (stateInfo.mpi_hcr ?? 18)).toFixed(1));
+    // National ranking (ascending: lower MPI HCR is better)
+    const sortedNational = [...allDistricts].sort((a, b) => (a.mpi_hcr ?? 999) - (b.mpi_hcr ?? 999));
+    const targetMpi = mpiInfo.mpi_hcr ?? 999;
+    const natIndex = sortedNational.findIndex(
+      (d) =>
+        d.district_id === mpiInfo.district_id ||
+        (d.district_name.toLowerCase() === mpiInfo.district_name.toLowerCase() &&
+          d.state_code.toUpperCase() === mpiInfo.state_code.toUpperCase())
+    );
+    const nRank =
+      natIndex >= 0 ? natIndex + 1 : sortedNational.filter((d) => (d.mpi_hcr ?? 999) < targetMpi).length + 1;
 
-  const radarData = [
-    {
-      subject: "Poverty Freedom",
-      District: distNonPoor,
-      fullMark: 100,
-    },
-    {
-      subject: "Literacy",
-      District: mpiInfo.literacy_rate ?? 0,
-      fullMark: 100,
-    },
-    {
-      subject: "Workforce",
-      District: mpiInfo.workforce_rate ?? 0,
-      fullMark: 100,
-    },
-    {
-      subject: "Urbanization",
-      District: Math.min(100, mpiInfo.urbanization_pct ?? 0),
-      fullMark: 100,
-    },
-  ];
+    // State ranking
+    const stateDistricts = allDistricts.filter(
+      (d) => d.state_code.toUpperCase() === (district.state_code || mpiInfo.state_code).toUpperCase()
+    );
+    const sortedState = [...stateDistricts].sort((a, b) => (a.mpi_hcr ?? 999) - (b.mpi_hcr ?? 999));
+    const stIndex = sortedState.findIndex(
+      (d) =>
+        d.district_id === mpiInfo.district_id ||
+        (d.district_name.toLowerCase() === mpiInfo.district_name.toLowerCase() &&
+          d.state_code.toUpperCase() === mpiInfo.state_code.toUpperCase())
+    );
+    const sRank =
+      stIndex >= 0 ? stIndex + 1 : sortedState.filter((d) => (d.mpi_hcr ?? 999) < targetMpi).length + 1;
+
+    return {
+      nationalRank: nRank,
+      totalNationalDistricts: sortedNational.length,
+      stateRank: sRank,
+      totalStateDistricts: sortedState.length || 1,
+    };
+  }, [district.state_code, mpiInfo]);
 
   return (
     <div className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6 md:p-8 relative overflow-hidden">
@@ -133,128 +121,69 @@ export default function DistrictFingerprint({ district }: DistrictFingerprintPro
           <div className="flex items-center gap-2">
             <h3 className="text-xl font-bold text-white">District Development & Poverty Profile</h3>
             <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400">
-              NITI Aayog MPI & Census
+              NITI Aayog MPI
             </span>
           </div>
           <p className="text-xs sm:text-sm text-gray-400 mt-1">
-            Exact multidimensional poverty headcount ratio and core socio-economic indicators
+            Multidimensional poverty headcount ratio, demographic benchmarks, and comparative rankings
           </p>
         </div>
       </div>
 
-      {/* Main Grid: Radar Chart + 4 Exact Metric Cards */}
-      <div className="flex flex-col lg:flex-row items-center gap-8 justify-between">
-        {/* Radar Chart */}
-        <div className="w-full lg:w-1/2 max-w-[420px] h-[320px] sm:h-[360px] flex flex-col items-center justify-center">
-          <ResponsiveContainer width="100%" height="90%">
-            <RadarChart cx="50%" cy="50%" outerRadius="75%" data={radarData}>
-              <PolarGrid stroke={theme === "dark" ? "#2D3148" : "#E5E7EB"} />
-              <PolarAngleAxis
-                dataKey="subject"
-                tick={{ fill: theme === "dark" ? "#9CA3AF" : "#5B6472", fontSize: 11, fontWeight: 600 }}
-              />
-              <PolarRadiusAxis
-                angle={30}
-                domain={[0, 100]}
-                tick={{ fill: theme === "dark" ? "#4B5563" : "#8B95A5", fontSize: 9 }}
-                axisLine={false}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#0F1117",
-                  borderColor: "#2D3148",
-                  borderRadius: "0.75rem",
-                  fontSize: "12px",
-                  color: "#fff",
-                }}
-              />
-              <Radar
-                name={district.district_name}
-                dataKey="District"
-                stroke="#FF6B35"
-                fill="#FF6B35"
-                fillOpacity={0.25}
-              />
-            </RadarChart>
-          </ResponsiveContainer>
-          <div className="flex items-center gap-2 text-xs mt-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FF6B35]"></span>
-            <span className="text-gray-300 font-medium">{district.district_name}</span>
+      {/* 3 Cards Grid: MPI HCR, Overall National Rank, and State-wise Rank */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full">
+        {/* Card 1: Multidimensional Poverty (MPI HCR) */}
+        <div className="p-5 rounded-xl border bg-gradient-to-br from-[#1A1D27] to-[#12141C] border-[#2D3148] flex flex-col justify-between hover:border-orange-500/30 transition-all">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-orange-400">Multidimensional Poverty (MPI HCR)</span>
+          </div>
+          <div className="my-2">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-3xl font-extrabold text-white tabular-nums">
+                {mpiInfo.mpi_hcr !== null && mpiInfo.mpi_hcr !== undefined ? `${mpiInfo.mpi_hcr}%` : "N/A"}
+              </span>
+              <span className="text-xs text-gray-400">deprived</span>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1">
+              National: <strong className="text-gray-300">{mpiInfo.national_mpi_hcr}%</strong> · State:{" "}
+              <strong className="text-gray-300">{mpiInfo.state_mpi_hcr}%</strong>
+            </p>
           </div>
         </div>
 
-        {/* 4 Authentic Data Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1 w-full">
-          {/* Card 1: Multidimensional Poverty (MPI HCR) */}
-          <div className="p-4 rounded-xl border bg-gradient-to-br from-[#1A1D27] to-[#12141C] border-[#2D3148] flex flex-col justify-between hover:border-orange-500/30 transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-orange-400">Multidimensional Poverty (MPI HCR)</span>
-            </div>
-            <div className="my-2">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-3xl font-extrabold text-white tabular-nums">
-                  {mpiInfo.mpi_hcr !== null && mpiInfo.mpi_hcr !== undefined ? `${mpiInfo.mpi_hcr}%` : "N/A"}
-                </span>
-                <span className="text-xs text-gray-400">deprived</span>
-              </div>
-              <p className="text-[11px] text-gray-400 mt-1">
-                Population living in multidimensional poverty
-              </p>
-            </div>
+        {/* Card 2: Overall National MPI Rank */}
+        <div className="p-5 rounded-xl border bg-gradient-to-br from-[#1A1D27] to-[#12141C] border-[#2D3148] flex flex-col justify-between hover:border-sky-500/30 transition-all">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-sky-400">Overall National Rank</span>
           </div>
-
-          {/* Card 2: Total Population & Households */}
-          <div className="p-4 rounded-xl border bg-gradient-to-br from-[#1A1D27] to-[#12141C] border-[#2D3148] flex flex-col justify-between hover:border-blue-500/30 transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-blue-400">Total Population</span>
+          <div className="my-2">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-3xl font-extrabold text-white tabular-nums">
+                #{nationalRank}
+              </span>
+              <span className="text-xs text-gray-400">of {totalNationalDistricts}</span>
             </div>
-            <div className="my-2">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-3xl font-extrabold text-white tabular-nums">
-                  {formatPopulation(mpiInfo.total_population)}
-                </span>
-              </div>
-              <p className="text-[11px] text-gray-400 mt-1">
-                Households: <strong className="text-gray-300">{formatPopulation(mpiInfo.households)}</strong>
-                {mpiInfo.urbanization_pct !== null && (
-                  <span> · Urban: <strong className="text-gray-300">{mpiInfo.urbanization_pct}%</strong></span>
-                )}
-              </p>
-            </div>
+            <p className="text-[11px] text-gray-400 mt-1">
+              Ranked across all districts in India by MPI performance
+            </p>
           </div>
+        </div>
 
-          {/* Card 3: Literacy Rate */}
-          <div className="p-4 rounded-xl border bg-gradient-to-br from-[#1A1D27] to-[#12141C] border-[#2D3148] flex flex-col justify-between hover:border-emerald-500/30 transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-emerald-400">Literacy Rate</span>
-            </div>
-            <div className="my-2">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-3xl font-extrabold text-white tabular-nums">
-                  {mpiInfo.literacy_rate !== null ? `${mpiInfo.literacy_rate}%` : "NA"}
-                </span>
-              </div>
-              <p className="text-[11px] text-gray-400 mt-1">
-                Proportion of population capable of reading and writing
-              </p>
-            </div>
+        {/* Card 3: State-wise MPI Rank */}
+        <div className="p-5 rounded-xl border bg-gradient-to-br from-[#1A1D27] to-[#12141C] border-[#2D3148] flex flex-col justify-between hover:border-purple-500/30 transition-all">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-purple-400">State-wise Rank</span>
           </div>
-
-          {/* Card 4: Workforce Participation */}
-          <div className="p-4 rounded-xl border bg-gradient-to-br from-[#1A1D27] to-[#12141C] border-[#2D3148] flex flex-col justify-between hover:border-purple-500/30 transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-purple-400">Workforce Participation</span>
+          <div className="my-2">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-3xl font-extrabold text-white tabular-nums">
+                #{stateRank}
+              </span>
+              <span className="text-xs text-gray-400">of {totalStateDistricts}</span>
             </div>
-            <div className="my-2">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-3xl font-extrabold text-white tabular-nums">
-                  {mpiInfo.workforce_rate !== null ? `${mpiInfo.workforce_rate}%` : "NA"}
-                </span>
-              </div>
-              <p className="text-[11px] text-gray-400 mt-1">
-                Economically active working individuals
-              </p>
-            </div>
+            <p className="text-[11px] text-gray-400 mt-1">
+              Rank in {district.state_name || mpiInfo.state_name} based on MPI
+            </p>
           </div>
         </div>
       </div>

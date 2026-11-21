@@ -2,8 +2,8 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import type { DistrictMetrics } from "@/lib/types/district";
-import { METRIC_LABELS, INDICATOR_CATEGORIES } from "@/lib/constants";
-import { getStateAverage } from "@/lib/ml-utils";
+import { METRIC_LABELS, INDICATOR_CATEGORIES, CORE_DEVELOPMENT_CATEGORIES } from "@/lib/constants";
+import { getStateAverage, getMetricsForYear } from "@/lib/ml-utils";
 import { damerauLevenshtein, jaroWinkler, normalizeStr } from "@/lib/fuzzy-search";
 
 interface DataExplorerProps {
@@ -247,6 +247,22 @@ function scoreIndicator(
 }
 
 export default function DataExplorer({ district, allDistricts }: DataExplorerProps) {
+  // Independent NFHS-5 / NFHS-6 toggle state for Data Explorer
+  const [explorerYear, setExplorerYear] = useState<"NFHS-5" | "NFHS-6">("NFHS-6");
+
+  const currentDistrict = useMemo(
+    () => getMetricsForYear(district, explorerYear),
+    [district, explorerYear]
+  );
+  const currentAllDistricts = useMemo(
+    () => allDistricts.map((d) => getMetricsForYear(d, explorerYear)),
+    [allDistricts, explorerYear]
+  );
+  const stateAverages = useMemo(
+    () => getStateAverage(currentAllDistricts),
+    [currentAllDistricts]
+  );
+
   const [search, setSearch] = useState("");
   const [selectedIndicator, setSelectedIndicator] = useState<string | null>(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -254,8 +270,6 @@ export default function DataExplorer({ district, allDistricts }: DataExplorerPro
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const stateAverages = getStateAverage(allDistricts);
 
   // Helper to resolve category display label
   const getCategoryLabel = (field: string) => {
@@ -291,8 +305,12 @@ export default function DataExplorer({ district, allDistricts }: DataExplorerPro
     }
 
     const scored: RankedSuggestion[] = [];
+    const allowedKeys = new Set(
+      CORE_DEVELOPMENT_CATEGORIES.flatMap((c) => INDICATOR_CATEGORIES[c]?.indicators ?? [])
+    );
 
     for (const [field, meta] of Object.entries(METRIC_LABELS)) {
+      if (!allowedKeys.has(field as any)) continue;
       const catLabel = getCategoryLabel(field);
       const res = scoreIndicator(q, field, meta.label, meta.description, catLabel);
       if (res && res.score > 0) {
@@ -384,27 +402,45 @@ export default function DataExplorer({ district, allDistricts }: DataExplorerPro
   };
 
   const activeMeta = selectedIndicator ? METRIC_LABELS[selectedIndicator] : null;
-  const activeVal = selectedIndicator ? district[selectedIndicator as keyof DistrictMetrics] : null;
+  const activeVal = selectedIndicator ? currentDistrict[selectedIndicator as keyof DistrictMetrics] : null;
   const valNumber = typeof activeVal === "number" ? activeVal : null;
   const stateAvg = selectedIndicator ? stateAverages[selectedIndicator] : undefined;
-  const hasGap = valNumber !== null && stateAvg !== undefined;
-  const gap = hasGap ? valNumber - stateAvg : null;
-  const isZero = gap !== null ? Math.abs(gap) < 0.05 : false;
-  const isBetter =
-    gap !== null && activeMeta
-      ? activeMeta.direction === "positive"
-        ? gap > 0
-        : gap < 0
-      : null;
 
   return (
     <div className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h3 className="text-lg font-bold text-white">Data Explorer</h3>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Browse and search available indicators...
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+          <div>
+            <h3 className="text-lg font-bold text-white">Data Explorer</h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Browse and search available indicators...
+            </p>
+          </div>
+          {/* Survey Year Selector Tabs */}
+          <div className="flex items-center gap-1 bg-[#0F1117] border border-[#2D3148] p-1 rounded-full shadow-inner self-start sm:self-center">
+            <button
+              type="button"
+              onClick={() => setExplorerYear("NFHS-5")}
+              className={`px-3 py-1 rounded-full text-[9px] font-bold uppercase transition-all cursor-pointer ${
+                explorerYear === "NFHS-5"
+                  ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
+                  : "text-gray-500 hover:text-gray-300 border border-transparent"
+              }`}
+            >
+              NFHS-5 (2019-21)
+            </button>
+            <button
+              type="button"
+              onClick={() => setExplorerYear("NFHS-6")}
+              className={`px-3 py-1 rounded-full text-[9px] font-bold uppercase transition-all cursor-pointer ${
+                explorerYear === "NFHS-6"
+                  ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
+                  : "text-gray-500 hover:text-gray-300 border border-transparent"
+              }`}
+            >
+              NFHS-6 (2023-24)
+            </button>
+          </div>
         </div>
 
         {/* Search Bar + Clear / Search Another */}
@@ -541,8 +577,6 @@ export default function DataExplorer({ district, allDistricts }: DataExplorerPro
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3 text-right">District Value</th>
                 <th className="px-4 py-3 text-right">State Average</th>
-                <th className="px-4 py-3 text-right">Difference</th>
-                <th className="px-4 py-3 text-center">Period / Source</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#2D3148]">
@@ -573,42 +607,6 @@ export default function DataExplorer({ district, allDistricts }: DataExplorerPro
                   ) : (
                     <span className="text-gray-400 font-medium">NA</span>
                   )}
-                </td>
-                <td className="px-4 py-3.5 text-right font-semibold whitespace-nowrap">
-                  {gap !== null ? (
-                    <div className="flex flex-col items-end">
-                      <span
-                        className={`tabular-nums ${isZero
-                          ? "text-gray-400"
-                          : isBetter
-                            ? "text-[#66BB6A]"
-                            : "text-[#EF5350]"
-                          }`}
-                      >
-                        {gap > 0 ? "+" : ""}
-                        {gap.toFixed(1)}
-                        <span className="text-[10px] ml-0.5 text-gray-500 font-normal">
-                          {activeMeta.unit}
-                        </span>
-                      </span>
-                      <span
-                        className={`text-[9px] font-medium uppercase tracking-wider ${isZero
-                          ? "text-gray-500"
-                          : isBetter
-                            ? "text-[#66BB6A]/80"
-                            : "text-[#EF5350]/80"
-                          }`}
-                      >
-                        {isZero ? "Par with state" : isBetter ? "Above benchmark" : "Below benchmark"}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-gray-400 font-medium">NA</span>
-                  )}
-                </td>
-                <td className="px-4 py-3.5 text-center text-[10px] text-gray-500 whitespace-nowrap">
-                  <span className="block font-medium text-gray-300">{district.metadata.year}</span>
-                  <span className="block text-[9px] text-gray-500">{district.metadata.source}</span>
                 </td>
               </tr>
             </tbody>

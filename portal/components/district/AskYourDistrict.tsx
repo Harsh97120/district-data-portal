@@ -430,11 +430,6 @@ export default function AskYourDistrict({
                 <h3 className="text-xs font-bold text-white tracking-wide truncate">
                   District Intelligence AI
                 </h3>
-                {/* Data-Grounded Status Badge */}
-                <span className="hidden xs:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-semibold text-emerald-400 flex-shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Data-grounded
-                </span>
               </div>
               <p className="text-[11px] text-orange-400 font-medium truncate mt-0.5">
                 {dName}, {stateName}

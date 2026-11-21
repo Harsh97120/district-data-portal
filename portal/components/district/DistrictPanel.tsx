@@ -94,7 +94,7 @@ export default function DistrictPanel({ district, onClose }: DistrictPanelProps)
 
           {/* Source note */}
           <p className="text-[10px] text-gray-500 leading-normal text-center">
-            Sources: MoHFW, NITI Aayog (MPI) & Census of India
+            Sources: MoHFW & NITI Aayog (MPI)
           </p>
         </div>
       </div>

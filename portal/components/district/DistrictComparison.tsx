@@ -1,13 +1,25 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import type { DistrictMetrics } from "@/lib/types/district";
 import { METRIC_LABELS, INDICATOR_CATEGORIES, STATE_BY_CODE } from "@/lib/constants";
 import { getMetricsForYear } from "@/lib/ml-utils";
 import { scoreMatch, damerauLevenshtein, jaroWinkler, normalizeStr } from "@/lib/fuzzy-search";
-import { fetchDistrictById } from "@/lib/data-loader";
+import { fetchDistrictById, fetchDistrictMetrics } from "@/lib/data-loader";
 import { logActivity } from "@/lib/activity-logger";
 import IndicatorSearchSelector from "@/components/district/IndicatorSearchSelector";
+import mpiDatasetRaw from "@/public/data/mpi-data.json";
+
+interface MpiDistrictEntry {
+  district_id: string;
+  district_name: string;
+  state_code: string;
+  mpi_hcr: number | null;
+}
+
+const mpiDataset = mpiDatasetRaw as unknown as {
+  districts: Record<string, MpiDistrictEntry>;
+};
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -34,6 +46,15 @@ interface SearchSuggestion {
   matchType: string;
 }
 
+interface PlottedDistrictBar {
+  id: string;
+  name: string;
+  state_code: string;
+  state_name: string;
+  isMain: boolean;
+  value: number | null;
+}
+
 export default function DistrictComparison({
   currentDistrict,
   allDistricts,
@@ -47,7 +68,16 @@ export default function DistrictComparison({
   const [districtIndex, setDistrictIndex] = useState<DistrictIndexItem[]>([]);
   const [loadingIndex, setLoadingIndex] = useState(false);
 
-  // ── Comparison selection state ─────────────────────────────────────────────
+  // ── Comparison Mode state ("manual" vs "geographic") ───────────────────────
+  const [comparisonMode, setComparisonMode] = useState<"manual" | "geographic">("manual");
+  const [neighborsMap, setNeighborsMap] = useState<Record<string, DistrictIndexItem[]> | null>(null);
+  const [loadingNeighbors, setLoadingNeighbors] = useState(false);
+
+  // ── Metrics for all connected neighbours (loaded in parallel for cluster analysis) ──
+  const [allNeighborsMetrics, setAllNeighborsMetrics] = useState<Record<string, DistrictMetrics>>({});
+  const [loadingAllNeighbors, setLoadingAllNeighbors] = useState(false);
+
+  // ── Comparison selection state (Manual mode) ───────────────────────────────
   const [comparisonDistrictMeta, setComparisonDistrictMeta] = useState<DistrictIndexItem | null>(null);
   const [comparisonDistrictData, setComparisonDistrictData] = useState<DistrictMetrics | null>(null);
   const [loadingComparison, setLoadingComparison] = useState(false);
@@ -73,9 +103,6 @@ export default function DistrictComparison({
       setSelectedIndicator(initialIndicator);
     }
   }, [initialIndicator]);
-
-  // ── Hover dimming & inspection state ───────────────────────────────────────
-  const [hoveredDistrict, setHoveredDistrict] = useState<"current" | "comparison" | null>(null);
 
   // ── Search & Dropdown state ────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
@@ -108,6 +135,80 @@ export default function DistrictComparison({
     };
   }, []);
 
+  // ── Load District Neighbors Adjacency on Mount ─────────────────────────────
+  useEffect(() => {
+    let isMounted = true;
+    setLoadingNeighbors(true);
+    fetch("/data/district-neighbors.json")
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((data: Record<string, DistrictIndexItem[]>) => {
+        if (isMounted) {
+          setNeighborsMap(data);
+          setLoadingNeighbors(false);
+        }
+      })
+      .catch(() => {
+        if (isMounted) setLoadingNeighbors(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Connected border-sharing neighbours for the active district
+  const connectedNeighbors = useMemo<DistrictIndexItem[]>(() => {
+    if (!neighborsMap) return [];
+    return neighborsMap[currentDistrict.district_id] || [];
+  }, [neighborsMap, currentDistrict.district_id]);
+
+  // ── Fetch all neighbours metrics in parallel for Geographically Connected mode ──
+  useEffect(() => {
+    if (!connectedNeighbors || connectedNeighbors.length === 0) {
+      setAllNeighborsMetrics({});
+      return;
+    }
+
+    let isMounted = true;
+    setLoadingAllNeighbors(true);
+
+    const uniqueStateCodes = Array.from(new Set(connectedNeighbors.map((n) => n.state_code)));
+
+    Promise.all(
+      uniqueStateCodes.map(async (code) => {
+        if (code === currentStateCode && allDistricts && allDistricts.length > 0) {
+          return { code, districts: allDistricts };
+        }
+        const data = await fetchDistrictMetrics(code);
+        return { code, districts: data || [] };
+      })
+    )
+      .then((results) => {
+        if (!isMounted) return;
+        const metricsMap: Record<string, DistrictMetrics> = {};
+        const stateMap: Record<string, DistrictMetrics[]> = {};
+        for (const res of results) {
+          stateMap[res.code] = res.districts;
+        }
+        for (const nb of connectedNeighbors) {
+          const list = stateMap[nb.state_code] || [];
+          const found = list.find((d) => d.district_id === nb.id);
+          if (found) {
+            metricsMap[nb.id] = found;
+          }
+        }
+        setAllNeighborsMetrics(metricsMap);
+        setLoadingAllNeighbors(false);
+      })
+      .catch(() => {
+        if (isMounted) setLoadingAllNeighbors(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [connectedNeighbors, currentStateCode, allDistricts]);
+
   // ── Click outside listeners ────────────────────────────────────────────────
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -119,7 +220,7 @@ export default function DistrictComparison({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // ── Fetch Comparison District Data when Selection Changes ──────────────────
+  // ── Fetch Comparison District Data when Selection Changes (Manual Mode) ────
   useEffect(() => {
     if (!comparisonDistrictMeta) {
       setComparisonDistrictData(null);
@@ -148,14 +249,16 @@ export default function DistrictComparison({
           if (data) {
             setComparisonDistrictData(data);
           } else {
-            setComparisonError("Failed to load metrics for this district.");
+            setComparisonError(
+              `Metrics unavailable for ${comparisonDistrictMeta.name} (${comparisonDistrictMeta.state_name}).`
+            );
           }
           setLoadingComparison(false);
         }
       })
       .catch(() => {
         if (isMounted) {
-          setComparisonError("Network error loading district data.");
+          setComparisonError("Failed to load district data. Please try again.");
           setLoadingComparison(false);
         }
       });
@@ -163,9 +266,9 @@ export default function DistrictComparison({
     return () => {
       isMounted = false;
     };
-  }, [comparisonDistrictMeta, currentStateCode, allDistricts]);
+  }, [comparisonDistrictMeta, allDistricts, currentStateCode]);
 
-  // ── Log DISTRICT_COMPARISON Activity ───────────────────────────────────────
+  // ── Activity Logging for Manual Comparison ─────────────────────────────────
   useEffect(() => {
     if (comparisonDistrictMeta && comparisonDistrictData) {
       logActivity({
@@ -207,10 +310,7 @@ export default function DistrictComparison({
     let bestFuzzyScore = 0;
 
     for (const item of districtIndex) {
-      // Exclude current district from active suggestions list
       const isCurrent = item.id === currentDistrict.district_id;
-
-      // Score matching against district name and state name
       const nameMatch = scoreMatch(q, item.name);
       const stateMatch = scoreMatch(q, item.state_name);
       const combinedScore = Math.max(nameMatch.score, stateMatch.score * 0.7);
@@ -223,7 +323,6 @@ export default function DistrictComparison({
         });
       }
 
-      // Check for possible typo suggestion
       if (!isCurrent && qNorm.length >= 3) {
         const jw = jaroWinkler(qNorm, normalizeStr(item.name));
         const dist = damerauLevenshtein(qNorm, normalizeStr(item.name));
@@ -234,10 +333,8 @@ export default function DistrictComparison({
       }
     }
 
-    // Sort descending by match score
     scored.sort((a, b) => b.score - a.score);
 
-    // If top score is weak or no direct matches, surface typo candidate
     if (scored.length === 0 && bestFuzzyItem && bestFuzzyScore >= 0.75) {
       setDidYouMean(bestFuzzyItem);
     } else {
@@ -247,13 +344,12 @@ export default function DistrictComparison({
     return scored.slice(0, 8);
   }, [searchQuery, districtIndex, currentDistrict.district_id]);
 
-  // Reset highlight on query change
   useEffect(() => {
     setHighlightedIndex(0);
     setSameDistrictWarning(false);
   }, [searchQuery]);
 
-  // ── Handle District Selection ──────────────────────────────────────────────
+  // ── Handle District Selection (Manual Mode) ────────────────────────────────
   const handleSelectDistrict = (item: DistrictIndexItem) => {
     if (item.id === currentDistrict.district_id) {
       setSameDistrictWarning(true);
@@ -297,7 +393,6 @@ export default function DistrictComparison({
   };
 
   // ── Active Data by Selected Survey Period ──────────────────────────────────
-  // Both districts strictly use the SAME dataset period
   const activeCurrentDistrict = useMemo(
     () => getMetricsForYear(currentDistrict, activePeriod),
     [currentDistrict, activePeriod]
@@ -314,18 +409,49 @@ export default function DistrictComparison({
   const isPercent = unit === "%";
   const isNegative = selectedMeta?.direction === "negative";
 
-  const currentVal = activeCurrentDistrict[selectedIndicator as keyof DistrictMetrics] as number | null;
-  const comparisonVal = activeComparisonDistrict
-    ? (activeComparisonDistrict[selectedIndicator as keyof DistrictMetrics] as number | null)
-    : null;
+  // MPI values from official dataset if Multidimensional Poverty is selected
+  const currentMpiVal = useMemo(() => {
+    const d =
+      mpiDataset.districts[currentDistrict.district_id] ||
+      Object.values(mpiDataset.districts).find(
+        (x) =>
+          x.district_name.toLowerCase() === currentDistrict.district_name.toLowerCase() &&
+          x.state_code.toUpperCase() === (currentDistrict.state_code || currentStateCode).toUpperCase()
+      );
+    return d?.mpi_hcr ?? null;
+  }, [currentDistrict, currentStateCode]);
+
+  const comparisonMpiVal = useMemo(() => {
+    if (!comparisonDistrictMeta) return null;
+    const d =
+      mpiDataset.districts[comparisonDistrictMeta.id] ||
+      Object.values(mpiDataset.districts).find(
+        (x) =>
+          x.district_name.toLowerCase() === comparisonDistrictMeta.name.toLowerCase() &&
+          x.state_code.toUpperCase() === comparisonDistrictMeta.state_code.toUpperCase()
+      );
+    return d?.mpi_hcr ?? null;
+  }, [comparisonDistrictMeta]);
+
+  const currentVal =
+    selectedIndicator === "mpi_hcr"
+      ? currentMpiVal
+      : (activeCurrentDistrict[selectedIndicator as keyof DistrictMetrics] as number | null);
+
+  const comparisonVal =
+    selectedIndicator === "mpi_hcr"
+      ? comparisonMpiVal
+      : activeComparisonDistrict
+      ? (activeComparisonDistrict[selectedIndicator as keyof DistrictMetrics] as number | null)
+      : null;
 
   const hasCurrentVal = typeof currentVal === "number" && !isNaN(currentVal);
   const hasComparisonVal = typeof comparisonVal === "number" && !isNaN(comparisonVal);
 
-  // Percentage width calculations for bars
+  // Manual Mode Vertical Scale
   const maxScaleVal = isPercent
     ? 100
-    : Math.max(100, Math.ceil(Math.max(currentVal ?? 0, comparisonVal ?? 0) * 1.15));
+    : Math.max(10, Math.ceil(Math.max(currentVal ?? 0, comparisonVal ?? 0) * 1.15));
 
   const currentPct = hasCurrentVal && currentVal !== null
     ? Math.min(100, Math.max(0, (currentVal / maxScaleVal) * 100))
@@ -335,7 +461,7 @@ export default function DistrictComparison({
     ? Math.min(100, Math.max(0, (comparisonVal / maxScaleVal) * 100))
     : 0;
 
-  // Gap / Difference calculation
+  // Manual Mode Gap / Difference calculation
   const districtGap = useMemo(() => {
     if (!hasCurrentVal || !hasComparisonVal || currentVal === null || comparisonVal === null) {
       return null;
@@ -345,7 +471,102 @@ export default function DistrictComparison({
 
   const isCrossState = comparisonDistrictMeta ? comparisonDistrictMeta.state_code !== currentStateCode : false;
 
-  // Quick preset districts for empty state exploration
+  // ── Multi-District Geographically Connected Bar Chart Logic ───────────────
+  const getDistrictValue = useCallback(
+    (id: string, name: string, stateCode: string, metrics?: DistrictMetrics | null): number | null => {
+      if (selectedIndicator === "mpi_hcr") {
+        const d =
+          mpiDataset.districts[id] ||
+          Object.values(mpiDataset.districts).find(
+            (x) =>
+              x.district_name.toLowerCase() === name.toLowerCase() &&
+              x.state_code.toUpperCase() === stateCode.toUpperCase()
+          );
+        return d?.mpi_hcr ?? null;
+      }
+      if (!metrics) return null;
+      const activeData = getMetricsForYear(metrics, activePeriod);
+      const val = activeData[selectedIndicator as keyof DistrictMetrics];
+      return typeof val === "number" && !isNaN(val) ? val : null;
+    },
+    [selectedIndicator, activePeriod]
+  );
+
+  const mainDistrictValue = useMemo(() => {
+    return getDistrictValue(
+      currentDistrict.district_id,
+      currentDistrict.district_name,
+      currentDistrict.state_code || currentStateCode,
+      currentDistrict
+    );
+  }, [getDistrictValue, currentDistrict, currentStateCode]);
+
+  // 1st bar is visited (main) district, followed by bordering neighbours in decreased manner
+  const geographicBars = useMemo<PlottedDistrictBar[]>(() => {
+    const mainBar: PlottedDistrictBar = {
+      id: currentDistrict.district_id,
+      name: currentDistrict.district_name,
+      state_code: currentDistrict.state_code || currentStateCode,
+      state_name: currentStateName,
+      isMain: true,
+      value: mainDistrictValue,
+    };
+
+    const neighborBars: PlottedDistrictBar[] = connectedNeighbors.map((nb) => {
+      const metrics = allNeighborsMetrics[nb.id];
+      const val = getDistrictValue(nb.id, nb.name, nb.state_code, metrics);
+      return {
+        id: nb.id,
+        name: nb.name,
+        state_code: nb.state_code,
+        state_name: nb.state_name,
+        isMain: false,
+        value: val,
+      };
+    });
+
+    // Sort bordering neighbours in decreased manner (descending order of value)
+    neighborBars.sort((a, b) => {
+      if (a.value === null && b.value === null) return a.name.localeCompare(b.name);
+      if (a.value === null) return 1;
+      if (b.value === null) return -1;
+      return b.value - a.value;
+    });
+
+    return [mainBar, ...neighborBars];
+  }, [
+    currentDistrict,
+    currentStateCode,
+    currentStateName,
+    mainDistrictValue,
+    connectedNeighbors,
+    allNeighborsMetrics,
+    getDistrictValue,
+  ]);
+
+  const maxScaleValGeographic = useMemo(() => {
+    const vals = geographicBars
+      .map((b) => b.value)
+      .filter((v): v is number => v !== null && !isNaN(v));
+    const highest = vals.length > 0 ? Math.max(...vals) : 100;
+    return isPercent ? 100 : Math.max(10, Math.ceil(highest * 1.15));
+  }, [geographicBars, isPercent]);
+
+  const geographicStats = useMemo(() => {
+    const validNeighbours = geographicBars.filter(
+      (b) => !b.isMain && b.value !== null && !isNaN(b.value!)
+    );
+    if (validNeighbours.length === 0) {
+      return { avg: null, highest: null, lowest: null };
+    }
+    const sum = validNeighbours.reduce((acc, curr) => acc + curr.value!, 0);
+    const avg = parseFloat((sum / validNeighbours.length).toFixed(1));
+    const highest = validNeighbours[0]; // already sorted descending!
+    const lowest = validNeighbours[validNeighbours.length - 1];
+    return { avg, highest, lowest };
+  }, [geographicBars]);
+
+  // Quick preset districts for empty state exploration (Manual Mode)
   const quickPresets = useMemo(() => {
     if (districtIndex.length === 0) return [];
     const presets = ["Surat", "Jaipur", "Pune", "Bengaluru", "Indore", "Varanasi"];
@@ -356,19 +577,43 @@ export default function DistrictComparison({
 
   return (
     <div className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6 md:p-8 space-y-6 shadow-xl">
-      {/* ── Section Title & Subtitle + Dataset Selector ────────────────────── */}
+      {/* ── Section Title & Subtitle + Comparison Mode + Dataset Selector ── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#2D3148] pb-6">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-3">
             <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
               Compare Districts
             </h3>
-            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-orange-500/15 text-orange-400 border border-orange-500/30 font-bold uppercase tracking-wider">
-              Cross-State Analysis
-            </span>
+            {/* Mode Switcher Tabs (Manual vs Geographically Connected) */}
+            <div className="flex items-center gap-1 bg-[#0F1117] border border-[#2D3148] p-1 rounded-xl shadow-inner">
+              <button
+                type="button"
+                onClick={() => setComparisonMode("manual")}
+                className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer ${
+                  comparisonMode === "manual"
+                    ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
+                    : "text-gray-400 hover:text-white border border-transparent"
+                }`}
+              >
+                Manual
+              </button>
+              <button
+                type="button"
+                onClick={() => setComparisonMode("geographic")}
+                className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer ${
+                  comparisonMode === "geographic"
+                    ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
+                    : "text-gray-400 hover:text-white border border-transparent"
+                }`}
+              >
+                Geographically Connected
+              </button>
+            </div>
           </div>
           <p className="text-xs sm:text-sm text-gray-400 mt-1">
-            Compare the same indicator across any two districts nationwide.
+            {comparisonMode === "manual"
+              ? "Compare the same indicator across any two districts nationwide."
+              : `Compare ${currentDistrict.district_name} directly with all bordering neighbouring districts simultaneously.`}
           </p>
         </div>
 
@@ -381,20 +626,22 @@ export default function DistrictComparison({
             <button
               type="button"
               onClick={() => setActivePeriod("NFHS-5")}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer ${activePeriod === "NFHS-5"
-                ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
-                : "text-gray-400 hover:text-white border border-transparent"
-                }`}
+              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer ${
+                activePeriod === "NFHS-5"
+                  ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
+                  : "text-gray-400 hover:text-white border border-transparent"
+              }`}
             >
               NFHS-5 (2019–21)
             </button>
             <button
               type="button"
               onClick={() => setActivePeriod("NFHS-6")}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer ${activePeriod === "NFHS-6"
-                ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
-                : "text-gray-400 hover:text-white border border-transparent"
-                }`}
+              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer ${
+                activePeriod === "NFHS-6"
+                  ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
+                  : "text-gray-400 hover:text-white border border-transparent"
+              }`}
             >
               NFHS-6 (2023–24)
             </button>
@@ -402,198 +649,8 @@ export default function DistrictComparison({
         </div>
       </div>
 
-      {/* ── 1. The Two Districts as the Hero (Opposing Entities) ────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-        {/* District 1: Current District Hero Card */}
-        <div className="md:col-span-5 relative bg-[#0F1117]/90 border border-orange-500/40 rounded-xl p-4 sm:p-5 shadow-lg overflow-hidden flex flex-col justify-between group">
-          <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-orange-400 to-orange-600" />
-          <div className="pl-2">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-widest text-orange-400">
-                Current District
-              </span>
-            </div>
-            <h4 className="text-xl sm:text-2xl font-black text-white tracking-tight uppercase">
-              {currentDistrict.district_name}
-            </h4>
-            <p className="text-xs sm:text-sm font-semibold text-gray-400 mt-1">
-              {currentStateName} <span className="text-gray-500 font-normal">({currentStateCode})</span>
-            </p>
-          </div>
-        </div>
-
-        {/* Center "VS" Bridge */}
-        <div className="md:col-span-2 flex items-center justify-center py-2 md:py-0">
-          <div className="relative flex items-center justify-center">
-            <div className="w-11 h-11 rounded-full bg-[#0F1117] border border-[#2D3148] flex items-center justify-center shadow-lg relative z-10">
-              <span className="text-xs font-black tracking-wider text-gray-300">VS</span>
-            </div>
-            <div className="absolute inset-0 rounded-full bg-gradient-to-r from-orange-500/20 to-sky-500/20 blur-sm pointer-events-none" />
-          </div>
-        </div>
-
-        {/* District 2: Comparison District Selector / Hero Card */}
-        <div className="md:col-span-5">
-          {comparisonDistrictMeta ? (
-            /* Selected Comparison District Hero Card */
-            <div className="relative bg-[#0F1117]/90 border border-sky-500/40 rounded-xl p-4 sm:p-5 shadow-lg overflow-hidden flex items-center justify-between gap-3 group">
-              <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-sky-400 to-blue-600" />
-              <div className="pl-2">
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-sky-400">
-                    Compare With
-                  </span>
-                  {isCrossState && (
-                    <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-sky-500/10 text-sky-400 border border-sky-500/25 uppercase tracking-wider">
-                      Cross-State
-                    </span>
-                  )}
-                </div>
-                <h4 className="text-xl sm:text-2xl font-black text-white tracking-tight uppercase">
-                  {comparisonDistrictMeta.name}
-                </h4>
-                <p className="text-xs sm:text-sm font-semibold text-gray-400 mt-1">
-                  {comparisonDistrictMeta.state_name}{" "}
-                  <span className="text-gray-500 font-normal">({comparisonDistrictMeta.state_code})</span>
-                </p>
-              </div>
-
-              {/* Change / Clear Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setComparisonDistrictMeta(null);
-                  setComparisonDistrictData(null);
-                  setTimeout(() => searchInputRef.current?.focus(), 50);
-                }}
-                className="px-3.5 py-1.5 rounded-lg bg-[#1A1D27] hover:bg-[#2D3148] text-gray-300 hover:text-white border border-[#2D3148] text-xs font-bold transition-all cursor-pointer flex-shrink-0 shadow-sm"
-              >
-                Change
-              </button>
-            </div>
-          ) : (
-            /* Search Input with Autocomplete Dropdown */
-            <div ref={searchContainerRef} className="relative w-full">
-              <div className="relative">
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setIsSearchOpen(true);
-                  }}
-                  onFocus={() => setIsSearchOpen(true)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Search any district across India..."
-                  className="w-full bg-[#0F1117] text-white text-xs sm:text-sm pl-10 pr-4 py-3.5 rounded-xl border border-[#2D3148] focus:border-sky-500 focus:outline-none transition-all placeholder:text-gray-500 shadow-inner"
-                />
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2.5}
-                      d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                    />
-                  </svg>
-                </div>
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery("");
-                      searchInputRef.current?.focus();
-                    }}
-                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-white text-xs cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-
-              {/* Same District Warning Banner */}
-              {sameDistrictWarning && (
-                <div className="absolute top-full left-0 right-0 mt-1 z-30 bg-amber-500/15 border border-amber-500/40 rounded-xl p-2.5 text-xs text-amber-300 flex items-center gap-2">
-                  <span>⚠</span>
-                  <span>This district is already selected as the active baseline.</span>
-                </div>
-              )}
-
-              {/* Suggestions Dropdown */}
-              {isSearchOpen && searchQuery.trim().length > 0 && (
-                <div className="absolute top-full left-0 right-0 mt-1.5 z-40 bg-[#1A1D27] border border-[#2D3148] rounded-xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-[#2D3148]/60">
-                  {searchResults.length > 0 ? (
-                    searchResults.map((suggestion, index) => {
-                      const isHighlighted = index === highlightedIndex;
-                      const isSameState = suggestion.item.state_code === currentStateCode;
-
-                      return (
-                        <div
-                          key={suggestion.item.id}
-                          onClick={() => handleSelectDistrict(suggestion.item)}
-                          onMouseEnter={() => setHighlightedIndex(index)}
-                          className={`px-4 py-2.5 cursor-pointer transition-colors flex items-center justify-between ${isHighlighted ? "bg-sky-500/15 text-white" : "hover:bg-[#242838] text-gray-200"
-                            }`}
-                        >
-                          <div>
-                            <p className="font-bold text-xs sm:text-sm">{suggestion.item.name}</p>
-                            <p className="text-[11px] text-gray-400 font-medium">
-                              {suggestion.item.state_name}
-                            </p>
-                          </div>
-                          <span
-                            className={`text-[9px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${isSameState
-                              ? "bg-[#0F1117] text-gray-400 border-[#2D3148]"
-                              : "bg-sky-500/10 text-sky-400 border-sky-500/25"
-                              }`}
-                          >
-                            {isSameState ? "Same State" : suggestion.item.state_code}
-                          </span>
-                        </div>
-                      );
-                    })
-                  ) : (
-                    <div className="p-4 text-center">
-                      <p className="text-xs text-gray-400">No districts found matching &ldquo;{searchQuery}&rdquo;.</p>
-                      {didYouMean && (
-                        <div className="mt-2 pt-2 border-t border-[#2D3148]">
-                          <p className="text-[11px] text-gray-400">Did you mean:</p>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectDistrict(didYouMean)}
-                            className="mt-1 text-xs font-bold text-sky-400 hover:text-sky-300 underline cursor-pointer"
-                          >
-                            {didYouMean.name}, {didYouMean.state_name}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ── Main Unified Comparison Container ───────────────────────────────── */}
-      {loadingComparison ? (
-        /* Subtle Loading Skeleton */
-        <div className="w-full h-72 bg-[#0F1117]/60 border border-[#2D3148] rounded-2xl flex flex-col items-center justify-center gap-3">
-          <div className="w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs text-gray-400 font-semibold animate-pulse">
-            Loading district data...
-          </p>
-        </div>
-      ) : comparisonError ? (
-        /* Error Alert */
-        <div className="w-full p-6 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-center space-y-2">
-          <p className="text-sm font-bold text-rose-400">{comparisonError}</p>
-          <p className="text-xs text-gray-400">Please choose another district to compare.</p>
-        </div>
-      ) : comparisonDistrictMeta ? (
-        /* Unified Comparison Card */
+      {/* ── Mode 1: GEOGRAPHICALLY CONNECTED CLUSTER ANALYSIS ───────────────── */}
+      {comparisonMode === "geographic" ? (
         <div className="w-full bg-[#0F1117]/80 border border-[#2D3148] rounded-2xl p-5 sm:p-7 space-y-6 shadow-lg">
           {/* Indicator Context Header & Selector */}
           <div className="border-b border-[#2D3148]/60 pb-5">
@@ -606,23 +663,9 @@ export default function DistrictComparison({
                   <h4 className="text-base sm:text-lg font-black text-white uppercase tracking-tight">
                     {selectedMeta?.label || selectedIndicator}
                   </h4>
-                  {/* Direction Badge */}
-                  {isNegative ? (
-                    <span className="text-[9px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold uppercase tracking-wider">
-                      Lower = Better
-                    </span>
-                  ) : (
-                    <span className="text-[9px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold uppercase tracking-wider">
-                      Higher = Better
-                    </span>
-                  )}
-                  {/* Dataset Badge */}
-                  <span className="text-[9px] px-2.5 py-0.5 rounded-full bg-[#1A1D27] text-gray-300 border border-[#2D3148] font-bold uppercase tracking-wider">
-                    {activePeriod === "NFHS-6" ? "NFHS-6 · 2023–24" : "NFHS-5 · 2019–21"}
-                  </span>
                 </div>
                 <p className="text-xs text-gray-400 font-medium mt-1">
-                  {selectedMeta?.description || "Verified NFHS survey indicator comparison."}
+                  {selectedMeta?.description || "Verified NFHS survey indicator comparison across geographically connected neighbours."}
                 </p>
               </div>
 
@@ -638,273 +681,592 @@ export default function DistrictComparison({
             </div>
           </div>
 
-          {/* Missing data fallback notice */}
-          {(!hasCurrentVal || !hasComparisonVal) && (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-300 flex items-center gap-2.5">
-              <span>⚠</span>
-              <span>
-                Data unavailable for {!hasCurrentVal ? currentDistrict.district_name : comparisonDistrictMeta.name} on{" "}
-                {selectedMeta?.label || selectedIndicator} ({activePeriod}).
-              </span>
+          {loadingNeighbors || loadingAllNeighbors ? (
+            <div className="w-full h-72 bg-[#0F1117]/60 border border-[#2D3148] rounded-2xl flex flex-col items-center justify-center gap-3">
+              <div className="w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
+              <p className="text-xs text-gray-400 font-semibold animate-pulse">
+                Loading all border-sharing neighbours data...
+              </p>
+            </div>
+          ) : connectedNeighbors.length === 0 ? (
+            <div className="w-full bg-[#0F1117]/60 border border-dashed border-[#2D3148] rounded-2xl p-8 text-center space-y-2">
+              <h4 className="text-base font-black text-white tracking-tight uppercase">
+                No Bordering Neighbours Detected
+              </h4>
+              <p className="text-xs text-gray-400 max-w-md mx-auto">
+                No direct land border-sharing neighbouring districts were found for {currentDistrict.district_name}. Switch to Manual mode to compare with any district nationwide.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Cluster Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="bg-[#1A1D27]/90 border border-orange-500/40 rounded-xl p-3 text-center">
+                  <span className="text-[9px] uppercase font-bold text-orange-400 block tracking-wider">
+                    Visited District
+                  </span>
+                  <span className="text-sm sm:text-base font-black text-white tabular-nums">
+                    {mainDistrictValue !== null ? `${mainDistrictValue.toFixed(1)}${unit}` : "—"}
+                  </span>
+                  <span className="text-[10px] text-gray-400 block truncate mt-0.5">
+                    {currentDistrict.district_name}
+                  </span>
+                </div>
+                <div className="bg-[#1A1D27]/90 border border-[#2D3148] rounded-xl p-3 text-center">
+                  <span className="text-[9px] uppercase font-bold text-gray-400 block tracking-wider">
+                    Neighbours Average
+                  </span>
+                  <span className="text-sm sm:text-base font-black text-white tabular-nums">
+                    {geographicStats.avg !== null ? `${geographicStats.avg.toFixed(1)}${unit}` : "—"}
+                  </span>
+                  <span className="text-[10px] text-gray-400 block mt-0.5">
+                    Across {connectedNeighbors.length} {connectedNeighbors.length === 1 ? "district" : "districts"}
+                  </span>
+                </div>
+                <div className="bg-[#1A1D27]/90 border border-[#2D3148] rounded-xl p-3 text-center">
+                  <span className="text-[9px] uppercase font-bold text-gray-400 block tracking-wider">
+                    Highest Neighbour
+                  </span>
+                  <span className="text-sm sm:text-base font-black text-sky-400 tabular-nums">
+                    {geographicStats.highest && geographicStats.highest.value !== null
+                      ? `${geographicStats.highest.value.toFixed(1)}${unit}`
+                      : "—"}
+                  </span>
+                  <span className="text-[10px] text-gray-400 block truncate mt-0.5">
+                    {geographicStats.highest ? geographicStats.highest.name : "—"}
+                  </span>
+                </div>
+                <div className="bg-[#1A1D27]/90 border border-[#2D3148] rounded-xl p-3 text-center">
+                  <span className="text-[9px] uppercase font-bold text-gray-400 block tracking-wider">
+                    Lowest Neighbour
+                  </span>
+                  <span className="text-sm sm:text-base font-black text-cyan-400 tabular-nums">
+                    {geographicStats.lowest && geographicStats.lowest.value !== null
+                      ? `${geographicStats.lowest.value.toFixed(1)}${unit}`
+                      : "—"}
+                  </span>
+                  <span className="text-[10px] text-gray-400 block truncate mt-0.5">
+                    {geographicStats.lowest ? geographicStats.lowest.name : "—"}
+                  </span>
+                </div>
+              </div>
+
+              {/* ── Vertical Column Chart (Cluster View) ───────────────────── */}
+              <div className="relative pt-2 pb-2">
+                <div className="relative w-full bg-black border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl">
+                  <div className="relative w-full flex">
+                    {/* Y-axis tick labels */}
+                    <div className="w-10 sm:w-12 flex-shrink-0 flex flex-col select-none">
+                      <div className="h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-between items-end pr-2 text-[10px] text-zinc-400 font-mono">
+                        <span>{maxScaleValGeographic}{unit}</span>
+                        <span>{Math.round(maxScaleValGeographic * 0.75)}{unit}</span>
+                        <span>{Math.round(maxScaleValGeographic * 0.5)}{unit}</span>
+                        <span>{Math.round(maxScaleValGeographic * 0.25)}{unit}</span>
+                        <span className="leading-none -mb-1">0{unit}</span>
+                      </div>
+                      {/* Spacer below X-axis baseline matching label height */}
+                      <div className="h-14" />
+                    </div>
+
+                    {/* Chart Plotting Area */}
+                    <div className="relative flex-1 pl-3 pr-2 border-l border-zinc-700 overflow-hidden">
+                      {/* Gridlines in background across the bar zone */}
+                      <div className="absolute inset-x-0 top-0 h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-between pointer-events-none pl-3 pr-2">
+                        <div className="w-full border-t border-dashed border-zinc-800/80" />
+                        <div className="w-full border-t border-dashed border-zinc-800/80" />
+                        <div className="w-full border-t border-dashed border-zinc-800/80" />
+                        <div className="w-full border-t border-dashed border-zinc-800/80" />
+                        <div className="w-full border-b-2 border-zinc-600" />
+                      </div>
+
+                      {/* Horizontally scrollable row */}
+                      <div className="relative z-10 flex items-start justify-start sm:justify-around gap-2.5 sm:gap-4 overflow-x-auto px-1">
+                        {geographicBars.map((bar) => {
+                          const hasVal = typeof bar.value === "number" && !isNaN(bar.value);
+                          const pct = hasVal && bar.value !== null
+                            ? Math.min(100, Math.max(0, (bar.value / maxScaleValGeographic) * 100))
+                            : 0;
+                          const isMain = bar.isMain;
+                          const isSameState = bar.state_code === currentStateCode;
+
+                          return (
+                            <div
+                              key={bar.id}
+                              className="flex flex-col items-center flex-shrink-0 min-w-[68px] sm:min-w-[82px] max-w-[110px] group"
+                            >
+                              {/* 1. Bar Plotting Zone: extends flush to border-b-2 line */}
+                              <div className="w-full h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-end items-center relative border-b-2 border-zinc-600">
+                                <div
+                                  className={`w-8 sm:w-11 rounded-t-md transition-all duration-700 ease-out cursor-default relative flex flex-col items-center justify-start ${
+                                    isMain
+                                      ? "bg-gradient-to-t from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_16px_rgba(249,115,22,0.35)]"
+                                      : "bg-gradient-to-t from-blue-700 via-sky-500 to-cyan-400 shadow-[0_0_12px_rgba(14,165,233,0.25)] hover:brightness-110"
+                                  }`}
+                                  style={{
+                                    height: hasVal ? `${Math.max(2, Math.min(100, pct))}%` : "0%",
+                                  }}
+                                >
+                                  {/* Value + Delta on top of the bar */}
+                                  <div className="absolute bottom-full mb-1.5 flex flex-col items-center pointer-events-none whitespace-nowrap select-none">
+                                    <span
+                                      className={`text-xs sm:text-sm font-black tabular-nums tracking-tight ${
+                                        isMain
+                                          ? "text-orange-400 drop-shadow-[0_0_8px_rgba(249,115,22,0.5)]"
+                                          : "text-sky-300"
+                                      }`}
+                                    >
+                                      {hasVal && bar.value !== null ? `${bar.value.toFixed(1)}${unit}` : "—"}
+                                    </span>
+                                    {!isMain && hasVal && mainDistrictValue !== null && (
+                                      <span
+                                        className={`text-[9px] font-bold px-1 rounded mt-0.5 tracking-tight ${
+                                          bar.value! === mainDistrictValue
+                                            ? "text-zinc-500"
+                                            : bar.value! < mainDistrictValue
+                                            ? isNegative
+                                              ? "text-emerald-400 bg-emerald-500/10"
+                                              : "text-rose-400 bg-rose-500/10"
+                                            : isNegative
+                                            ? "text-rose-400 bg-rose-500/10"
+                                            : "text-emerald-400 bg-emerald-500/10"
+                                        }`}
+                                        title={`Gap vs ${currentDistrict.district_name}`}
+                                      >
+                                        {bar.value! > mainDistrictValue ? "+" : ""}
+                                        {(bar.value! - mainDistrictValue).toFixed(1)}
+                                        {unit === "%" ? "pp" : unit}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* 2. Below X-Axis Labels: Name on top, State/Visited badge underneath */}
+                              <div className="pt-2.5 pb-1 text-center w-full px-0.5 flex flex-col items-center">
+                                <p
+                                  className={`text-[11px] sm:text-xs truncate w-full tracking-tight ${
+                                    isMain ? "text-white font-extrabold" : "text-zinc-300 font-bold group-hover:text-white"
+                                  }`}
+                                  title={`${bar.name} (${bar.state_name})`}
+                                >
+                                  {bar.name}
+                                </p>
+                                <div className="mt-1 flex items-center justify-center">
+                                  {isMain ? (
+                                    <span className="text-[8px] sm:text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-400 border border-orange-500/40 tracking-wider">
+                                      Visited
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={`text-[8px] sm:text-[9px] font-semibold px-1.5 py-0.5 rounded uppercase tracking-wider ${
+                                        isSameState
+                                          ? "bg-zinc-800 text-zinc-300 border border-zinc-700"
+                                          : "bg-sky-500/15 text-sky-400 border border-sky-500/30"
+                                      }`}
+                                    >
+                                      {isSameState ? "Same State" : bar.state_code}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
-
-          {/* ── Comparison Visualization (Dueling / Parallel Bars with 0-100% Scale) ── */}
-          <div className="relative pt-2 pb-6 px-1">
-            {/* Background 0%, 25%, 50%, 75%, 100% Gridlines */}
-            <div className="absolute inset-x-1 top-0 bottom-6 flex justify-between pointer-events-none">
-              {[0, 25, 50, 75, 100].map((tick) => (
-                <div
-                  key={tick}
-                  className="h-full flex flex-col justify-between items-center"
-                  style={{ width: "1px" }}
-                >
-                  <div className="w-[1px] h-full border-r border-dashed border-[#2D3148]/50" />
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-6 relative z-10">
-              {/* ── District 1 Row (Current District) ───────────────────────── */}
-              <div
-                onMouseEnter={() => setHoveredDistrict("current")}
-                onMouseLeave={() => setHoveredDistrict(null)}
-                className={`relative transition-opacity duration-200 cursor-default ${hoveredDistrict === "comparison" ? "opacity-35" : "opacity-100"
-                  }`}
-              >
-                {/* Floating Tooltip for Current District */}
-                {hoveredDistrict === "current" && (
-                  <div className="absolute -top-14 right-2 sm:right-4 z-20 pointer-events-none bg-[#1A1D27]/95 backdrop-blur border border-orange-500/40 rounded-xl px-4 py-2.5 shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
-                    <div>
-                      <p className="text-xs font-black text-white uppercase leading-tight">
-                        {currentDistrict.district_name}, {currentStateName}
-                      </p>
-                      <p className="text-[10px] text-gray-400 font-medium">
-                        {selectedMeta?.label} &bull; {activePeriod === "NFHS-6" ? "NFHS-6 (2023–24)" : "NFHS-5 (2019–21)"}
-                      </p>
-                    </div>
-                    <div className="border-l border-[#2D3148] pl-3">
-                      <span className="text-base font-black text-orange-400 tabular-nums">
-                        {hasCurrentVal && currentVal !== null ? `${currentVal.toFixed(1)}${unit}` : "—"}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Identity Block & Large Value */}
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-3 h-3 rounded-full bg-orange-500 shadow-sm shadow-orange-500/50 flex-shrink-0" />
-                    <div>
-                      <span className="text-sm sm:text-base font-extrabold text-white tracking-tight">
-                        {currentDistrict.district_name}
-                      </span>
-                      <span className="text-xs text-gray-400 font-medium ml-2">
-                        {currentStateName}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Large Value Display */}
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-2xl sm:text-3xl font-black text-white tabular-nums tracking-tight">
-                      {hasCurrentVal && currentVal !== null ? `${currentVal.toFixed(1)}${unit}` : "—"}
-                    </span>
-                    {isPercent && hasCurrentVal && currentVal !== null && (
-                      <span className="text-xs text-gray-500 font-bold uppercase tracking-wider">/ 100</span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Horizontal Bar Track & Fill */}
-                <div className="h-8 sm:h-9 w-full bg-[#0F1117] rounded-xl overflow-hidden p-1 border border-[#2D3148]/60 relative shadow-inner">
-                  <div
-                    className="h-full rounded-lg bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 relative shadow-md shadow-orange-950/40 transition-all duration-500 ease-out"
-                    style={{
-                      width: hasCurrentVal ? `${Math.max(2, Math.min(100, currentPct))}%` : "0%",
-                    }}
-                  >
-                    {/* Subtle top shine */}
-                    <div className="absolute inset-x-0 top-0 h-[1px] bg-white/35 rounded-t-lg" />
-                  </div>
-                </div>
-              </div>
-
-              {/* ── Neutral Center Comparison Element (District Gap) ──────── */}
-              <div className="py-1 flex items-center justify-center">
-                <div className="relative flex items-center justify-center w-full">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-[#2D3148]/60" />
-                  </div>
-                  <div className="relative px-5 py-2 rounded-xl bg-[#0F1117] border border-[#2D3148] shadow-md flex items-center gap-3">
-                    <div className="text-center">
-                      <span className="text-[9px] font-extrabold uppercase tracking-widest text-gray-400 block">
-                        District Gap
-                      </span>
-                      <div className="flex items-baseline justify-center gap-1">
-                        <span className="text-lg sm:text-xl font-black text-white tabular-nums">
-                          {districtGap !== null ? districtGap : "—"}
-                        </span>
-                        <span className="text-[11px] font-bold text-gray-400">
-                          {unit === "%" ? "pp" : unit}
-                        </span>
-                      </div>
-                    </div>
-                    {districtGap !== null && (
-                      <div className="border-l border-[#2D3148] pl-3 hidden sm:block">
-                        <span className="text-[10px] font-medium text-gray-400 block">
-                          {isNegative ? "Lower value = preferable" : "Higher value = preferable"}
-                        </span>
-                        <span className="text-[10px] text-gray-500 font-normal">
-                          Neutral gap analysis
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* ── District 2 Row (Comparison District) ───────────────────── */}
-              <div
-                onMouseEnter={() => setHoveredDistrict("comparison")}
-                onMouseLeave={() => setHoveredDistrict(null)}
-                className={`relative transition-opacity duration-200 cursor-default ${hoveredDistrict === "current" ? "opacity-35" : "opacity-100"
-                  }`}
-              >
-                {/* Floating Tooltip for Comparison District */}
-                {hoveredDistrict === "comparison" && (
-                  <div className="absolute -top-14 right-2 sm:right-4 z-20 pointer-events-none bg-[#1A1D27]/95 backdrop-blur border border-sky-500/40 rounded-xl px-4 py-2.5 shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
-                    <div>
-                      <p className="text-xs font-black text-white uppercase leading-tight">
-                        {comparisonDistrictMeta.name}, {comparisonDistrictMeta.state_name}
-                      </p>
-                      <p className="text-[10px] text-gray-400 font-medium">
-                        {selectedMeta?.label} &bull; {activePeriod === "NFHS-6" ? "NFHS-6 (2023–24)" : "NFHS-5 (2019–21)"}
-                      </p>
-                    </div>
-                    <div className="border-l border-[#2D3148] pl-3">
-                      <span className="text-base font-black text-sky-400 tabular-nums">
-                        {hasComparisonVal && comparisonVal !== null ? `${comparisonVal.toFixed(1)}${unit}` : "—"}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Identity Block & Large Value */}
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-3 h-3 rounded-full bg-sky-400 shadow-sm shadow-sky-500/50 flex-shrink-0" />
-                    <div>
-                      <span className="text-sm sm:text-base font-extrabold text-white tracking-tight">
-                        {comparisonDistrictMeta.name}
-                      </span>
-                      <span className="text-xs text-gray-400 font-medium ml-2">
-                        {comparisonDistrictMeta.state_name}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Large Value Display */}
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-2xl sm:text-3xl font-black text-white tabular-nums tracking-tight">
-                      {hasComparisonVal && comparisonVal !== null ? `${comparisonVal.toFixed(1)}${unit}` : "—"}
-                    </span>
-                    {isPercent && hasComparisonVal && comparisonVal !== null && (
-                      <span className="text-xs text-gray-500 font-bold uppercase tracking-wider">/ 100</span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Horizontal Bar Track & Fill */}
-                <div className="h-8 sm:h-9 w-full bg-[#0F1117] rounded-xl overflow-hidden p-1 border border-[#2D3148]/60 relative shadow-inner">
-                  <div
-                    className="h-full rounded-lg bg-gradient-to-r from-sky-600 via-sky-500 to-blue-400 relative shadow-md shadow-sky-950/40 transition-all duration-500 ease-out"
-                    style={{
-                      width: hasComparisonVal ? `${Math.max(2, Math.min(100, comparisonPct))}%` : "0%",
-                    }}
-                  >
-                    {/* Subtle top shine */}
-                    <div className="absolute inset-x-0 top-0 h-[1px] bg-white/35 rounded-t-lg" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Scale Tick Labels */}
-            <div className="absolute inset-x-1 bottom-0 flex justify-between pointer-events-none text-[10px] text-gray-500 font-semibold select-none pt-2">
-              <span>0{unit}</span>
-              <span>{Math.round(maxScaleVal * 0.25)}{unit}</span>
-              <span>{Math.round(maxScaleVal * 0.5)}{unit}</span>
-              <span>{Math.round(maxScaleVal * 0.75)}{unit}</span>
-              <span>{maxScaleVal}{unit}</span>
-            </div>
-          </div>
-
-          {/* ── Neutral Bottom Summary Bar ──────────────────────────────────── */}
-          <div className="pt-4 border-t border-[#2D3148]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-6">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
-                <span className="text-gray-300 font-medium">{currentDistrict.district_name}</span>
-                <span className="text-white font-bold tabular-nums">
-                  {hasCurrentVal && currentVal !== null ? `${currentVal.toFixed(1)}${unit}` : "—"}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
-                <span className="text-gray-300 font-medium">{comparisonDistrictMeta.name}</span>
-                <span className="text-white font-bold tabular-nums">
-                  {hasComparisonVal && comparisonVal !== null ? `${comparisonVal.toFixed(1)}${unit}` : "—"}
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 text-gray-400 text-[11px]">
-              <span>Guidance:</span>
-              <span className="text-gray-200 font-semibold">
-                {isNegative ? "Lower outcome is preferable" : "Higher outcome is preferable"}
-              </span>
-              <span className="text-gray-500">&bull; Same period comparison</span>
-            </div>
-          </div>
         </div>
       ) : (
-        /* Empty State with Prompt & Quick Preset Chips */
-        <div className="w-full bg-[#0F1117]/60 border border-dashed border-[#2D3148] rounded-2xl p-8 sm:p-10 text-center space-y-4 shadow-inner">
-          <div className="w-12 h-12 rounded-full bg-orange-500/10 border border-orange-500/20 text-orange-400 flex items-center justify-center mx-auto text-xl font-black">
-            ✦
-          </div>
-          <div className="max-w-md mx-auto space-y-1">
-            <h4 className="text-base sm:text-lg font-black text-white tracking-tight uppercase">
-              Compare With a District
-            </h4>
-            <p className="text-xs text-gray-400 leading-relaxed">
-              Search any district across India to view a direct intelligence comparison of{" "}
-              <strong className="text-gray-300">{selectedMeta?.label}</strong>.
-            </p>
-          </div>
-
-          {/* Quick Preset Exploration Chips */}
-          {quickPresets.length > 0 && (
-            <div className="pt-2">
-              <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider block mb-2.5">
-                Quick Suggestions:
-              </span>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {quickPresets.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectDistrict(preset)}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#1A1D27] hover:bg-[#242838] border border-[#2D3148] hover:border-sky-500/40 text-xs font-semibold text-gray-300 hover:text-white transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
-                  >
-                    <span>{preset.name}</span>
-                    <span className="text-[10px] text-gray-500 font-normal">({preset.state_name})</span>
-                  </button>
-                ))}
+        /* ── Mode 2: MANUAL NATIONWIDE DIRECT COMPARISON ─────────────────────── */
+        <>
+          {/* Hero Cards Row: District 1 vs District 2 */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+            {/* District 1: Current District Hero Card */}
+            <div className="md:col-span-5 relative bg-[#0F1117]/90 border border-orange-500/40 rounded-xl p-4 sm:p-5 shadow-lg overflow-hidden flex flex-col justify-between group">
+              <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-orange-400 to-orange-600" />
+              <div className="pl-2">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-orange-400">
+                    Current District
+                  </span>
+                </div>
+                <h4 className="text-xl sm:text-2xl font-black text-white tracking-tight uppercase">
+                  {currentDistrict.district_name}
+                </h4>
+                <p className="text-xs sm:text-sm font-semibold text-gray-400 mt-1">
+                  {currentStateName} <span className="text-gray-500 font-normal">({currentStateCode})</span>
+                </p>
               </div>
             </div>
+
+            {/* Center "VS" Bridge */}
+            <div className="md:col-span-2 flex items-center justify-center py-2 md:py-0">
+              <div className="relative flex items-center justify-center">
+                <div className="w-11 h-11 rounded-full bg-[#0F1117] border border-[#2D3148] flex items-center justify-center shadow-lg relative z-10">
+                  <span className="text-xs font-black tracking-wider text-gray-300">VS</span>
+                </div>
+                <div className="absolute inset-0 rounded-full bg-gradient-to-r from-orange-500/20 to-sky-500/20 blur-sm pointer-events-none" />
+              </div>
+            </div>
+
+            {/* District 2: Comparison District Selector / Hero Card */}
+            <div className="md:col-span-5">
+              {comparisonDistrictMeta ? (
+                /* Selected Comparison District Hero Card */
+                <div className="relative bg-[#0F1117]/90 border border-sky-500/40 rounded-xl p-4 sm:p-5 shadow-lg overflow-hidden flex items-center justify-between gap-3 group">
+                  <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-sky-400 to-blue-600" />
+                  <div className="pl-2">
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-widest text-sky-400">
+                        Compare With
+                      </span>
+                      {isCrossState && (
+                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-sky-500/10 text-sky-400 border border-sky-500/25 uppercase tracking-wider">
+                          Cross-State
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="text-xl sm:text-2xl font-black text-white tracking-tight uppercase">
+                      {comparisonDistrictMeta.name}
+                    </h4>
+                    <p className="text-xs sm:text-sm font-semibold text-gray-400 mt-1">
+                      {comparisonDistrictMeta.state_name}{" "}
+                      <span className="text-gray-500 font-normal">({comparisonDistrictMeta.state_code})</span>
+                    </p>
+                  </div>
+
+                  {/* Change / Clear Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComparisonDistrictMeta(null);
+                      setComparisonDistrictData(null);
+                      setTimeout(() => searchInputRef.current?.focus(), 50);
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#1A1D27] hover:bg-[#2D3148] text-gray-300 hover:text-white border border-[#2D3148] text-xs font-bold transition-all cursor-pointer flex-shrink-0 shadow-sm"
+                  >
+                    Change
+                  </button>
+                </div>
+              ) : (
+                /* Search Input with Autocomplete Dropdown in Manual Mode */
+                <div ref={searchContainerRef} className="relative w-full">
+                  <div className="relative">
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setIsSearchOpen(true);
+                      }}
+                      onFocus={() => setIsSearchOpen(true)}
+                      onKeyDown={handleKeyDown}
+                      placeholder="Search any district across India..."
+                      className="w-full bg-[#0F1117] text-white text-xs sm:text-sm pl-10 pr-4 py-3.5 rounded-xl border border-[#2D3148] focus:border-sky-500 focus:outline-none transition-all placeholder:text-gray-500 shadow-inner"
+                    />
+                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2.5}
+                          d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                        />
+                      </svg>
+                    </div>
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery("");
+                          searchInputRef.current?.focus();
+                        }}
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-white text-xs cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Same District Warning Banner */}
+                  {sameDistrictWarning && (
+                    <div className="absolute top-full left-0 right-0 mt-1 z-30 bg-amber-500/15 border border-amber-500/40 rounded-xl p-2.5 text-xs text-amber-300 flex items-center gap-2">
+                      <span>⚠</span>
+                      <span>This district is already selected as the active baseline.</span>
+                    </div>
+                  )}
+
+                  {/* Suggestions Dropdown */}
+                  {isSearchOpen && searchQuery.trim().length > 0 && (
+                    <div className="absolute top-full left-0 right-0 mt-1.5 z-40 bg-[#1A1D27] border border-[#2D3148] rounded-xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-[#2D3148]/60">
+                      {searchResults.length > 0 ? (
+                        searchResults.map((suggestion, index) => {
+                          const isHighlighted = index === highlightedIndex;
+                          const isSameState = suggestion.item.state_code === currentStateCode;
+
+                          return (
+                            <div
+                              key={suggestion.item.id}
+                              onClick={() => handleSelectDistrict(suggestion.item)}
+                              onMouseEnter={() => setHighlightedIndex(index)}
+                              className={`px-4 py-2.5 cursor-pointer transition-colors flex items-center justify-between ${
+                                isHighlighted ? "bg-sky-500/15 text-white" : "hover:bg-[#242838] text-gray-200"
+                              }`}
+                            >
+                              <div>
+                                <p className="font-bold text-xs sm:text-sm">{suggestion.item.name}</p>
+                                <p className="text-[11px] text-gray-400 font-medium">
+                                  {suggestion.item.state_name}
+                                </p>
+                              </div>
+                              <span
+                                className={`text-[9px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${
+                                  isSameState
+                                    ? "bg-[#0F1117] text-gray-400 border border-[#2D3148]"
+                                    : "bg-sky-500/10 text-sky-400 border-sky-500/25"
+                                }`}
+                              >
+                                {isSameState ? "Same State" : suggestion.item.state_code}
+                              </span>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="p-4 text-center">
+                          <p className="text-xs text-gray-400">No districts found matching &ldquo;{searchQuery}&rdquo;.</p>
+                          {didYouMean && (
+                            <div className="mt-2 pt-2 border-t border-[#2D3148]">
+                              <p className="text-[11px] text-gray-400">Did you mean:</p>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectDistrict(didYouMean)}
+                                className="mt-1 text-xs font-bold text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                              >
+                                {didYouMean.name}, {didYouMean.state_name}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Unified Comparison Container for Manual Mode */}
+          {loadingComparison ? (
+            <div className="w-full h-72 bg-[#0F1117]/60 border border-[#2D3148] rounded-2xl flex flex-col items-center justify-center gap-3">
+              <div className="w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
+              <p className="text-xs text-gray-400 font-semibold animate-pulse">
+                Loading district data...
+              </p>
+            </div>
+          ) : comparisonError ? (
+            <div className="w-full p-6 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-center space-y-2">
+              <p className="text-sm font-bold text-rose-400">{comparisonError}</p>
+              <p className="text-xs text-gray-400">Please choose another district to compare.</p>
+            </div>
+          ) : comparisonDistrictMeta ? (
+            <div className="w-full bg-[#0F1117]/80 border border-[#2D3148] rounded-2xl p-5 sm:p-7 space-y-6 shadow-lg">
+              {/* Indicator Context Header & Selector */}
+              <div className="border-b border-[#2D3148]/60 pb-5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="text-[10px] font-extrabold text-orange-400 uppercase tracking-widest">
+                        Selected Indicator:
+                      </span>
+                      <h4 className="text-base sm:text-lg font-black text-white uppercase tracking-tight">
+                        {selectedMeta?.label || selectedIndicator}
+                      </h4>
+                    </div>
+                    <p className="text-xs text-gray-400 font-medium mt-1">
+                      {selectedMeta?.description || "Verified NFHS survey indicator comparison."}
+                    </p>
+                  </div>
+
+                  {/* Modern Search-First Indicator Selector */}
+                  <div className="w-full lg:w-80 flex-shrink-0">
+                    <IndicatorSearchSelector
+                      selectedIndicator={selectedIndicator}
+                      onSelectIndicator={(indicatorKey) => {
+                        setSelectedIndicator(indicatorKey);
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Missing data fallback notice */}
+              {(!hasCurrentVal || !hasComparisonVal) && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-300 flex items-center gap-2.5">
+                  <span>⚠</span>
+                  <span>
+                    Data unavailable for {!hasCurrentVal ? currentDistrict.district_name : comparisonDistrictMeta.name} on{" "}
+                    {selectedMeta?.label || selectedIndicator} ({activePeriod}).
+                  </span>
+                </div>
+              )}
+
+              {/* ── Vertical Dual-District Column Chart ── */}
+              <div className="relative pt-2 pb-2">
+                <div className="relative w-full bg-black border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl">
+                  <div className="relative w-full flex">
+                    {/* Y-axis tick labels */}
+                    <div className="w-10 sm:w-12 flex-shrink-0 flex flex-col select-none">
+                      <div className="h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-between items-end pr-2 text-[10px] text-zinc-400 font-mono">
+                        <span>{maxScaleVal}{unit}</span>
+                        <span>{Math.round(maxScaleVal * 0.75)}{unit}</span>
+                        <span>{Math.round(maxScaleVal * 0.5)}{unit}</span>
+                        <span>{Math.round(maxScaleVal * 0.25)}{unit}</span>
+                        <span className="leading-none -mb-1">0{unit}</span>
+                      </div>
+                      {/* Spacer below X-axis baseline matching label height */}
+                      <div className="h-16" />
+                    </div>
+
+                    {/* Chart Plotting Area */}
+                    <div className="relative flex-1 pl-3 pr-2 border-l border-zinc-700 overflow-hidden">
+                      {/* Gridlines in background across the bar zone */}
+                      <div className="absolute inset-x-0 top-0 h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-between pointer-events-none pl-3 pr-2">
+                        <div className="w-full border-t border-dashed border-zinc-800/80" />
+                        <div className="w-full border-t border-dashed border-zinc-800/80" />
+                        <div className="w-full border-t border-dashed border-zinc-800/80" />
+                        <div className="w-full border-t border-dashed border-zinc-800/80" />
+                        <div className="w-full border-b-2 border-zinc-600" />
+                      </div>
+
+                      {/* The 2 vertical columns with center gap */}
+                      <div className="relative z-10 flex items-start justify-center gap-6 sm:gap-16 px-2">
+                        {/* Current District Column */}
+                        <div className="flex flex-col items-center flex-shrink-0 w-24 sm:w-32 group">
+                          {/* 1. Bar Plotting Zone: extends flush to border-b-2 line */}
+                          <div className="w-full h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-end items-center relative border-b-2 border-zinc-600">
+                            <div
+                              className="w-12 sm:w-16 rounded-t-md bg-gradient-to-t from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_16px_rgba(249,115,22,0.35)] transition-all duration-700 ease-out cursor-default relative flex flex-col items-center justify-start"
+                              style={{ height: hasCurrentVal ? `${Math.max(2, Math.min(100, currentPct))}%` : "0%" }}
+                            >
+                              {/* Value Label on top of bar */}
+                              <div className="absolute bottom-full mb-1.5 flex flex-col items-center pointer-events-none whitespace-nowrap select-none">
+                                <span className="text-sm sm:text-base font-black text-orange-400 tabular-nums">
+                                  {hasCurrentVal && currentVal !== null ? `${currentVal.toFixed(1)}${unit}` : "—"}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* 2. Below X-Axis Labels: Name on top, Badge underneath, State */}
+                          <div className="pt-2.5 pb-1 text-center w-full flex flex-col items-center">
+                            <p className="text-xs sm:text-sm font-black text-white truncate w-full">
+                              {currentDistrict.district_name}
+                            </p>
+                            <div className="mt-1 flex items-center justify-center">
+                              <span className="text-[8px] sm:text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-400 border border-orange-500/40 tracking-wider">
+                                Visited
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-zinc-400 font-medium mt-0.5">
+                              {currentStateName}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Neutral Center Gap Card */}
+                        <div className="flex flex-col items-center justify-center self-center py-3.5 px-3 rounded-xl bg-zinc-900 border border-zinc-800 shadow-md text-center my-auto">
+                          <span className="text-[9px] font-extrabold uppercase tracking-widest text-zinc-400 block mb-1">
+                            District Gap
+                          </span>
+                          <div className="flex items-baseline justify-center gap-1">
+                            <span className="text-lg sm:text-xl font-black text-white tabular-nums">
+                              {districtGap !== null ? districtGap : "—"}
+                            </span>
+                            <span className="text-xs font-bold text-zinc-400">
+                              {unit === "%" ? "pp" : unit}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Comparison District Column */}
+                        <div className="flex flex-col items-center flex-shrink-0 w-24 sm:w-32 group">
+                          {/* 1. Bar Plotting Zone: extends flush to border-b-2 line */}
+                          <div className="w-full h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-end items-center relative border-b-2 border-zinc-600">
+                            <div
+                              className="w-12 sm:w-16 rounded-t-md bg-gradient-to-t from-blue-700 via-sky-500 to-cyan-400 shadow-[0_0_12px_rgba(14,165,233,0.25)] hover:brightness-110 transition-all duration-700 ease-out cursor-default relative flex flex-col items-center justify-start"
+                              style={{ height: hasComparisonVal ? `${Math.max(2, Math.min(100, comparisonPct))}%` : "0%" }}
+                            >
+                              {/* Value Label on top of bar */}
+                              <div className="absolute bottom-full mb-1.5 flex flex-col items-center pointer-events-none whitespace-nowrap select-none">
+                                <span className="text-sm sm:text-base font-black text-sky-400 tabular-nums">
+                                  {hasComparisonVal && comparisonVal !== null ? `${comparisonVal.toFixed(1)}${unit}` : "—"}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* 2. Below X-Axis Labels: Name on top, Badge underneath, State */}
+                          <div className="pt-2.5 pb-1 text-center w-full flex flex-col items-center">
+                            <p className="text-xs sm:text-sm font-black text-gray-200 group-hover:text-white truncate w-full">
+                              {comparisonDistrictMeta.name}
+                            </p>
+                            <div className="mt-1 flex items-center justify-center">
+                              <span className="text-[8px] sm:text-[9px] font-semibold px-1.5 py-0.5 rounded uppercase tracking-wider bg-zinc-800 text-zinc-300 border border-zinc-700">
+                                {isCrossState ? comparisonDistrictMeta.state_code : "Same State"}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-zinc-400 font-medium mt-0.5">
+                              {comparisonDistrictMeta.state_name}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Empty State with Prompt & Quick Preset Chips (Manual Mode) */
+            <div className="w-full bg-[#0F1117]/60 border border-dashed border-[#2D3148] rounded-2xl p-8 sm:p-10 text-center space-y-4 shadow-inner">
+              <div className="max-w-md mx-auto space-y-1">
+                <h4 className="text-base sm:text-lg font-black text-white tracking-tight uppercase">
+                  Compare With a District
+                </h4>
+                <p className="text-xs text-gray-400 leading-relaxed">
+                  Search any district across India to view a direct comparison.
+                </p>
+              </div>
+
+              {/* Quick Preset Exploration Chips */}
+              {quickPresets.length > 0 && (
+                <div className="pt-2">
+                  <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider block mb-2.5">
+                    Quick Suggestions:
+                  </span>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {quickPresets.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectDistrict(preset)}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#1A1D27] hover:bg-[#242838] border border-[#2D3148] hover:border-sky-500/40 text-xs font-semibold text-gray-300 hover:text-white transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
+                      >
+                        <span>{preset.name}</span>
+                        <span className="text-[10px] text-gray-500 font-normal">({preset.state_name})</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );

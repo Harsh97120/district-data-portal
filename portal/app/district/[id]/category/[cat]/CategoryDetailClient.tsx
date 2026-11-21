@@ -14,7 +14,6 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  Tooltip,
   ResponsiveContainer,
 } from "recharts";
 
@@ -287,49 +286,6 @@ export default function CategoryDetailClient({
     return unit === "%" ? 100 : Math.max(100, Math.ceil((maxVal * 1.15) / 10) * 10);
   }, [districtVal5, districtVal6, stateAvg5, stateAvg6, unit]);
 
-  // Concise factual tooltip showing only Entity, Dataset Period, and Value
-  const ConciseBenchmarkTooltip = ({
-    active,
-    payload,
-    label,
-  }: {
-    active?: boolean;
-    payload?: Array<{
-      dataKey: string;
-      value: number;
-      name: string;
-      color: string;
-      payload: any;
-    }>;
-    label?: string;
-  }) => {
-    if (!active || !payload?.length) return null;
-
-    return (
-      <div className="bg-[#1A1D27] border border-[#2D3148] rounded-xl px-4 py-3 shadow-2xl text-xs space-y-2 pointer-events-none min-w-[190px]">
-        <p className="text-gray-400 font-bold text-[10px] uppercase tracking-wider border-b border-[#2D3148]/60 pb-1.5">
-          {label}
-        </p>
-        <div className="space-y-1.5">
-          {payload.map((entry, idx) => (
-            <div key={idx} className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                  style={{ backgroundColor: entry.color }}
-                />
-                <span className="text-gray-300 font-medium text-xs">{entry.name}</span>
-              </div>
-              <span className="font-extrabold text-white text-xs tabular-nums" style={{ color: entry.color }}>
-                {typeof entry.value === "number" ? `${entry.value.toFixed(1)}${unit}` : "—"}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
   const renderBarTopLabel = (props: any) => {
     const { x, y, width, value } = props;
     if (value === undefined || value === null || value === 0) return null;
@@ -362,13 +318,6 @@ export default function CategoryDetailClient({
 
         <div className="mt-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div>
-            <div
-              className="text-[10px] font-bold uppercase tracking-widest mb-1.5 flex items-center gap-2"
-              style={{ color: config.accentColor }}
-            >
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: config.accentColor }} />
-              <span>Category Deep-Dive</span>
-            </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
               {config.label}
             </h1>
@@ -405,8 +354,8 @@ export default function CategoryDetailClient({
           <div>
             <div className="flex items-center gap-2.5">
               <h2 className="text-lg md:text-xl font-bold text-white">Indicator Overview</h2>
-              <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-orange-500/15 text-orange-400 border border-orange-500/30 font-bold uppercase tracking-wider">
-                {catInfo.indicators.length} Tracked Fields
+              <span className="text-xs text-gray-400 font-medium bg-[#0F1117] px-2.5 py-1 rounded-lg border border-[#2D3148]">
+                No of indicator: {catInfo.indicators.length}
               </span>
             </div>
             <p className="text-xs sm:text-sm text-gray-400 mt-1">
@@ -452,11 +401,11 @@ export default function CategoryDetailClient({
                 {selectedMeta?.label || activeField}
               </span>
               {isNegative ? (
-                <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold uppercase tracking-wider">
-                  ⚠ Lower = Better outcome
+                <span className="text-xs text-gray-400 font-medium bg-[#0F1117] px-2.5 py-1 rounded-lg border border-[#2D3148]">
+                  Lower = Better outcome
                 </span>
               ) : (
-                <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold uppercase tracking-wider">
+                <span className="text-xs text-gray-400 font-medium bg-[#0F1117] px-2.5 py-1 rounded-lg border border-[#2D3148]">
                   Higher = Better outcome
                 </span>
               )}
@@ -476,9 +425,6 @@ export default function CategoryDetailClient({
                 <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider">
                   District Survey Performance
                 </h3>
-                <span className="text-[10px] text-gray-400 font-semibold px-2 py-0.5 rounded bg-[#1A1D27] border border-[#2D3148]">
-                  Unit: {unit}
-                </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 mt-1.5">
                 <p className="text-xs text-gray-400 font-medium">
@@ -535,7 +481,6 @@ export default function CategoryDetailClient({
                   axisLine={false}
                   tickFormatter={(v) => `${v}${unit}`}
                 />
-                <Tooltip content={<ConciseBenchmarkTooltip />} cursor={{ fill: "rgba(255,255,255,0.03)" }} />
                 <Bar
                   dataKey="value"
                   name={activeDistrict.district_name}
@@ -543,6 +488,7 @@ export default function CategoryDetailClient({
                   radius={[6, 6, 0, 0]}
                   maxBarSize={64}
                   label={renderBarTopLabel}
+                  activeBar={false}
                 />
               </BarChart>
             </ResponsiveContainer>

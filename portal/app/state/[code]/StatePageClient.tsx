@@ -117,7 +117,7 @@ export default function StatePageClient({ stateCode }: StatePageClientProps) {
             id="state-map-reset"
             onClick={handleReset}
             title="Reset map view"
-            className="absolute top-3 left-3 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold
+            className="absolute top-3 left-3 z-[1001] pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold
                        bg-[#1A1D27]/95 backdrop-blur border border-[#2D3148] text-gray-300
                        hover:text-white hover:border-orange-500/60 hover:bg-[#242838]
                        active:scale-95 transition-all duration-150 shadow-md select-none cursor-pointer"

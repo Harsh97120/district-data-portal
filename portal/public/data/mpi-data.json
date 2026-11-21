@@ -1,7 +1,7 @@
 {
   "metadata": {
-    "source": "NITI Aayog National Multidimensional Poverty Index (MPI) & Census of India",
-    "year": "NFHS-5 (2019-21) / Census Baseline",
+    "source": "NITI Aayog National Multidimensional Poverty Index (MPI)",
+    "year": "NFHS-5 (2019-21) Baseline",
     "indicator": "MPI HCR (Headcount Ratio - % of population living in multidimensional poverty)",
     "national_mpi_hcr": 25.05
   },

@@ -305,7 +305,7 @@ export async function processDistrictQuery(
         insights: [
           `You can explore and compare health, demographic, and development data for all districts of ${matchedState.name} in this portal.`,
         ],
-        citation: "Survey of India & Census Administrative Records",
+        citation: "Survey of India & Government Administrative Records",
       };
     } else if (q.includes("india")) {
       return {
@@ -362,7 +362,7 @@ export async function processDistrictQuery(
         insights: [
           `Would you like to compare **${targetEntry.name}** with **${dName}** across health, nutrition, or education indicators? Try asking: "Compare ${dName} with ${targetEntry.name}".`,
         ],
-        citation: "Census of India Administrative Boundary Directory",
+        citation: "Government Administrative Boundary Directory",
       };
     }
   }
@@ -372,20 +372,20 @@ export async function processDistrictQuery(
     const matchedState = searchStateInQuery(q);
     if (matchedState) {
       const stateInfo = STATES_KNOWLEDGE[matchedState.code];
-      const pop2011 = stateInfo?.censusPopulation2011 || "Approx. 60.44 million (2011 Census)";
+      const pop2011 = stateInfo?.baselinePopulation || "Approx. 60.44 million";
       const popEst = stateInfo?.estimatedPopulation || "Projected >70 million";
       return {
         title: `Population of ${matchedState.name}`,
         subtitle: `Demographic Profile · ${matchedState.name}`,
-        summary: `According to the official 2011 Census of India, the population of **${matchedState.name}** was **${pop2011}**. Current demographic projections estimate the state's population at **${popEst}**.`,
+        summary: `According to official government demographic records, the population of **${matchedState.name}** was **${pop2011}**. Current demographic projections estimate the state's population at **${popEst}**.`,
         bullets: [
-          `**Official 2011 Census**: ${pop2011}`,
+          `**Baseline Population**: ${pop2011}`,
           `**Current Estimate**: ${popEst}`,
           `**Administrative Districts**: ${stateInfo?.districtCount || "33"} districts`,
           `**Capital**: ${stateInfo?.capital || "Gandhinagar"}`,
           stateInfo?.description ? `**Profile**: ${stateInfo.description}` : "",
         ].filter(Boolean),
-        citation: "Office of the Registrar General & Census Commissioner, India",
+        citation: "Government Demographic Records & State Portal",
       };
     }
   }
@@ -401,14 +401,14 @@ export async function processDistrictQuery(
         summary: stateInfo?.description || `${matchedState.name} is a state located in India with ${matchedState.code} as its postal code.`,
         bullets: [
           `**Capital**: ${stateInfo?.capital || "State Capital"}`,
-          `**Population (2011 Census)**: ${stateInfo?.censusPopulation2011 || "N/A"}`,
+          `**Baseline Population**: ${stateInfo?.baselinePopulation || "N/A"}`,
           `**Estimated Population**: ${stateInfo?.estimatedPopulation || "N/A"}`,
           `**Districts**: ${stateInfo?.districtCount || "30+"} districts`,
         ],
         insights: [
           `To explore public health and demographic data for districts in ${matchedState.name}, select any district from the portal map or search bar.`,
         ],
-        citation: "Census of India & Government Administrative Registry",
+        citation: "Government Administrative Registry",
       };
     }
   }

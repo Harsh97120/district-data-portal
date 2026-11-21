@@ -148,6 +148,24 @@ export default function AboutPage() {
 
         <hr className="border-[#2D3148]" />
 
+        {/* ── District Intelligence AI Assistant ── */}
+        <section className="space-y-4">
+          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            District Intelligence AI Assistant
+          </h2>
+
+          <div className="space-y-3 text-sm sm:text-base text-gray-300 leading-relaxed max-w-3xl">
+            <p>
+              The portal includes a dedicated District Intelligence AI Assistant to help users interactively analyze district-level public health and demographic data.
+              It allows users to ask questions in natural language, compare districts across states, and discover key development trends without navigating complex spreadsheets.
+              All responses are directly anchored to official indicators from the National Family Health Surveys (NFHS) and NITI Aayog&apos;s Multidimensional Poverty Index.
+              This interactive tool simplifies data discovery for researchers, educators, and citizens seeking clear, factual answers about district development.
+            </p>
+          </div>
+        </section>
+
+        <hr className="border-[#2D3148]" />
+
         {/* ── How to Use the Portal ── */}
         <section className="space-y-6">
           <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
@@ -219,24 +237,6 @@ export default function AboutPage() {
 
         <hr className="border-[#2D3148]" />
 
-        {/* ── What is the Census of India? ── */}
-        <section className="space-y-4">
-          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-            What is the Census of India?
-          </h2>
-
-          <div className="space-y-3 text-sm sm:text-base text-gray-300 leading-relaxed max-w-3xl">
-            <p>
-              The <strong className="font-bold text-white">Census of India</strong>, conducted by the Office of the Registrar General and Census Commissioner under the Ministry of Home Affairs, is the foundational administrative headcount and demographic record of the country.
-            </p>
-            <p>
-              It provides the official demographic baseline data used across this portal—including total district population counts, household numbers, literacy benchmarks, and workforce participation rates.
-            </p>
-          </div>
-        </section>
-
-        <hr className="border-[#2D3148]" />
-
         {/* ── About the Data ── */}
         <section className="space-y-4">
           <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
@@ -245,7 +245,7 @@ export default function AboutPage() {
 
           <div className="space-y-3 text-sm sm:text-base text-gray-300 leading-relaxed max-w-3xl">
             <p>
-              The portal integrates data from official Indian public data sources: the Ministry of Health & Family Welfare (MoHFW) National Family Health Surveys (NFHS-5 & NFHS-6), NITI Aayog National Multidimensional Poverty Index (MPI), and the Census of India. It presents available information in a simple format using maps, charts, and district dashboards.
+              The portal integrates data from official Indian public data sources: the Ministry of Health & Family Welfare (MoHFW) National Family Health Surveys (NFHS-5 & NFHS-6) and NITI Aayog National Multidimensional Poverty Index (MPI). It presents available information in a simple format using maps, charts, and district dashboards.
             </p>
             <p>
               The values shown on the website come from these official government datasets. Some indicators or districts may not have data available. Survey results describe the period in which the survey was conducted and may not represent the current situation.
@@ -262,7 +262,7 @@ export default function AboutPage() {
                   <strong className="text-white font-medium">NFHS-6:</strong> 2023–24
                 </li>
                 <li>
-                  <strong className="text-white font-medium">NITI Aayog MPI &amp; Census:</strong> National Baseline Report
+                  <strong className="text-white font-medium">NITI Aayog MPI:</strong> National Baseline Report
                 </li>
               </ul>
             </div>
@@ -279,7 +279,7 @@ export default function AboutPage() {
 
           <div className="space-y-3 text-sm sm:text-base text-gray-300 leading-relaxed max-w-3xl">
             <p>
-              This portal was developed by <strong className="text-white font-medium">Naitik Patel</strong> as a B.Tech mini-project at <strong className="text-white font-medium">Dhirubhai Ambani University (DA-IICT)</strong>, Gandhinagar.
+              This portal was developed by <strong className="text-white font-medium">Naitik Patel and Harsh Patel</strong> as a B.Tech mini-project at <strong className="text-white font-medium">Dhirubhai Ambani University (DA-IICT)</strong>, Gandhinagar.
             </p>
             <p className="text-sm text-gray-400 leading-relaxed">
               The project is focused on making district-level demographic and health survey data

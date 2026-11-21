@@ -80,43 +80,14 @@ export default function DistrictPageClient({
       {/* Header and State Link */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-[#2D3148] pb-6">
         <div>
-          <div className="text-xs text-orange-400 font-semibold uppercase tracking-widest flex items-center gap-1.5">
-            <span>District Intelligence</span>
-            <span className="w-1 h-1 rounded-full bg-[#2D3148]" />
-            <span>{activeDistrict.metadata.source} · {activeDistrict.metadata.year}</span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-white mt-2">
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-white">
             {activeDistrict.district_name}
           </h1>
           <p className="text-sm text-gray-400 mt-1">
             State: <span className="text-white font-medium">{stateName}</span>
           </p>
         </div>
-        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center md:items-end">
-          {/* Survey Year Selector Tabs */}
-          <div className="flex items-center gap-1 bg-[#0F1117] border border-[#2D3148] p-1 rounded-full shadow-inner">
-            <button
-              onClick={() => setSurveyYear("NFHS-5")}
-              className={`px-3 py-1 rounded-full text-[9px] font-bold uppercase transition-all cursor-pointer ${
-                surveyYear === "NFHS-5"
-                  ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
-                  : "text-gray-500 hover:text-gray-300 border border-transparent"
-              }`}
-            >
-              NFHS-5 (2019-21)
-            </button>
-            <button
-              onClick={() => setSurveyYear("NFHS-6")}
-              className={`px-3 py-1 rounded-full text-[9px] font-bold uppercase transition-all cursor-pointer ${
-                surveyYear === "NFHS-6"
-                  ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
-                  : "text-gray-500 hover:text-gray-300 border border-transparent"
-              }`}
-            >
-              NFHS-6 (2023-24)
-            </button>
-          </div>
-
+        <div className="flex items-center">
           <Link
             href={`/state/${stateCode}`}
             className="px-4 py-2 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/30 hover:bg-orange-500/20 hover:border-orange-500/50 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm shadow-orange-500/5"
@@ -232,9 +203,6 @@ export default function DistrictPageClient({
               <h3 className="text-sm font-bold text-white tracking-wide">
                 District Intelligence AI Assistant
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-semibold text-emerald-400">
-                Data-grounded
-              </span>
             </div>
             <p className="text-xs text-gray-400 mt-0.5 leading-normal">
               Compare {activeDistrict.district_name} with peer districts across India, benchmark against state averages, or ask detailed indicator questions.
@@ -266,7 +234,7 @@ export default function DistrictPageClient({
 
       {/* Data Explorer Component */}
       <div>
-        <DataExplorer district={activeDistrict} allDistricts={activeAllDistricts} />
+        <DataExplorer district={district} allDistricts={allDistricts} />
       </div>
 
       {/* Context, Demographics & Methodology metadata */}
@@ -274,9 +242,34 @@ export default function DistrictPageClient({
         
         {/* District Context / Demographics */}
         <div>
-          <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-4">
-            District Profile & Context
-          </h3>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+              District Profile & Context
+            </h3>
+            {/* Survey Year Selector Tabs */}
+            <div className="flex items-center gap-1 bg-[#0F1117] border border-[#2D3148] p-1 rounded-full shadow-inner">
+              <button
+                onClick={() => setSurveyYear("NFHS-5")}
+                className={`px-3 py-1 rounded-full text-[9px] font-bold uppercase transition-all cursor-pointer ${
+                  surveyYear === "NFHS-5"
+                    ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
+                    : "text-gray-500 hover:text-gray-300 border border-transparent"
+                }`}
+              >
+                NFHS-5 (2019-21)
+              </button>
+              <button
+                onClick={() => setSurveyYear("NFHS-6")}
+                className={`px-3 py-1 rounded-full text-[9px] font-bold uppercase transition-all cursor-pointer ${
+                  surveyYear === "NFHS-6"
+                    ? "bg-[#1A1D27] text-orange-400 border border-[#2D3148] shadow-sm"
+                    : "text-gray-500 hover:text-gray-300 border border-transparent"
+                }`}
+              >
+                NFHS-6 (2023-24)
+              </button>
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="p-3 bg-[#0F1117] border border-[#2D3148] rounded-xl">
               <span className="text-gray-500 block">Female Literacy</span>
@@ -345,7 +338,7 @@ export default function DistrictPageClient({
 
       {/* Footer Attribution */}
       <div className="pt-4 text-center text-[10px] text-gray-600">
-        Data Sources: Ministry of Health and Family Welfare (MoHFW), NITI Aayog (National Multidimensional Poverty Index) & Census of India. Fact sheets retrieved from {activeDistrict.metadata.source} publications. For questions, consult the official{" "}
+        Data Sources: Ministry of Health and Family Welfare (MoHFW) & NITI Aayog (National Multidimensional Poverty Index). Fact sheets retrieved from {activeDistrict.metadata.source} publications. For questions, consult the official{" "}
         <a
           href="https://rchiips.org/nfhs/"
           target="_blank"

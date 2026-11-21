@@ -38,7 +38,7 @@ export default function Footer() {
               >
                 NFHS-5 & NFHS-6
               </a>{" "}
-              (MoHFW), NITI Aayog (MPI) & Census of India
+              (MoHFW) & NITI Aayog (MPI)
             </span>
           </div>
         </div>

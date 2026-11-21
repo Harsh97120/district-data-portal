@@ -4,7 +4,7 @@ import AnimatedCounter from "@/components/ui/AnimatedCounter";
 import MagneticStatCard from "@/components/ui/MagneticStatCard";
 import ScrollReveal from "@/components/ui/ScrollReveal";
 import { fetchDistrictsIndex } from "@/lib/data-loader";
-import { METRIC_LABELS } from "@/lib/constants";
+import { INDICATOR_CATEGORIES, CORE_DEVELOPMENT_CATEGORIES } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: "India District Data Portal — Demographic & Socio-Economic Intelligence",
@@ -16,7 +16,13 @@ export default async function HomePage() {
   const districts = await fetchDistrictsIndex();
   const districtCount = districts.length > 0 ? districts.length : null;
   const stateCount = districts.length > 0 ? new Set(districts.map((d) => d.state_code)).size : null;
-  const indicatorCount = Object.keys(METRIC_LABELS).length > 0 ? Object.keys(METRIC_LABELS).length : null;
+  
+  // Dynamically calculate total indicators across the 4 core development fields (Health, Nutrition, Women & Gender, Education)
+  const totalCoreIndicators = CORE_DEVELOPMENT_CATEGORIES.reduce(
+    (total, cat) => total + (INDICATOR_CATEGORIES[cat]?.indicators.length ?? 0),
+    0
+  );
+  const indicatorCount = totalCoreIndicators > 0 ? totalCoreIndicators : null;
 
   return (
     <div className="flex flex-col flex-1 pb-16 relative overflow-hidden bg-[#0F1117]">
@@ -112,7 +118,7 @@ export default async function HomePage() {
               </div>
               <div>
                 <span className="text-base sm:text-lg font-bold text-white tracking-tight block leading-snug">
-                  NFHS-5, NFHS-6, NITI Aayog & Census
+                  NFHS-5, NFHS-6 & NITI Aayog
                 </span>
                 <span className="text-gray-400 text-[11px] font-medium block mt-1 tracking-wider uppercase">
                   Data sources & coverage

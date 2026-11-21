@@ -108,7 +108,7 @@ export default function MPIChoroplethLegend({
           <div className="pt-2 border-t border-[#2D3148]/60 flex items-center justify-between text-[9px] text-gray-400">
             <span className="flex items-center gap-1">
               <span className="text-orange-400">●</span>
-              <span>NITI Aayog & Census</span>
+              <span>NITI Aayog</span>
             </span>
             <span className="text-gray-400 font-mono">{totalItemsLabel}</span>
           </div>

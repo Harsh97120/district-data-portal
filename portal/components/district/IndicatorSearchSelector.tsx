@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { METRIC_LABELS, INDICATOR_CATEGORIES } from "@/lib/constants";
+import { METRIC_LABELS, INDICATOR_CATEGORIES, CORE_DEVELOPMENT_CATEGORIES } from "@/lib/constants";
 import { damerauLevenshtein, jaroWinkler, normalizeStr } from "@/lib/fuzzy-search";
 
 export interface IndicatorSearchSelectorProps {
@@ -31,6 +31,9 @@ interface ScoredIndicator {
  * Domain-specific aliases and common search terms mapped to indicator keys
  */
 const INDICATOR_ALIASES: Record<string, string[]> = {
+  mpi_hcr: [
+    "mpi", "multidimensional poverty", "poverty", "niti aayog mpi", "poverty index", "headcount ratio", "poor", "hcr"
+  ],
   child_anaemia: [
     "child anemia", "children anaemia", "children anemia", "anemia", "anaemia",
     "anaemic kids", "anaemic children", "anemic kids", "kids with anaemia",
@@ -153,6 +156,7 @@ const INDICATOR_ALIASES: Record<string, string[]> = {
  * Top popular indicators displayed when the search input is focused but empty
  */
 const POPULAR_INDICATOR_KEYS = [
+  "mpi_hcr",
   "child_anaemia",
   "child_underweight",
   "women_anaemia",
@@ -174,30 +178,42 @@ export default function IndicatorSearchSelector({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  // Build the complete in-memory indicator list once
+  // Build the complete in-memory indicator list for all 22 field indicators + MPI (23 total)
   const allIndicators = useMemo<IndicatorItem[]>(() => {
-    return Object.entries(METRIC_LABELS).map(([key, meta]) => {
-      let category = "Demographics";
-      let categoryKey = "demographics";
+    const orderedCategoryKeys = ["health", "nutrition", "women", "education"] as const;
+    const coreKeys: string[] = ["mpi_hcr"];
+    for (const cat of orderedCategoryKeys) {
+      const inds = INDICATOR_CATEGORIES[cat]?.indicators || [];
+      coreKeys.push(...inds);
+    }
 
-      for (const [cKey, cVal] of Object.entries(INDICATOR_CATEGORIES)) {
-        if ((cVal.indicators as readonly string[]).includes(key)) {
-          category = cVal.label;
-          categoryKey = cKey;
-          break;
+    return coreKeys
+      .map((key) => {
+        const meta = METRIC_LABELS[key];
+        if (!meta) return null;
+
+        let category = key === "mpi_hcr" ? "Multidimensional Poverty" : "Core Development";
+        let categoryKey = key === "mpi_hcr" ? "mpi" : "core";
+
+        for (const [cKey, cVal] of Object.entries(INDICATOR_CATEGORIES)) {
+          if ((cVal.indicators as readonly string[]).includes(key)) {
+            category = cVal.label;
+            categoryKey = cKey;
+            break;
+          }
         }
-      }
 
-      return {
-        id: key,
-        label: meta.label,
-        unit: meta.unit || "%",
-        description: meta.description || "",
-        category,
-        categoryKey,
-        aliases: INDICATOR_ALIASES[key] || [],
-      };
-    });
+        return {
+          id: key,
+          label: meta.label,
+          unit: meta.unit || "%",
+          description: meta.description || "",
+          category,
+          categoryKey,
+          aliases: INDICATOR_ALIASES[key] || [],
+        };
+      })
+      .filter(Boolean) as IndicatorItem[];
   }, []);
 
   // Popular indicators list for empty search
@@ -381,7 +397,7 @@ export default function IndicatorSearchSelector({
       return;
     }
 
-    const currentList = query.trim() ? results.map((r) => r.item) : popularIndicators;
+    const currentList = query.trim() ? results.map((r) => r.item) : allIndicators;
     const totalCount = currentList.length;
 
     if (e.key === "ArrowDown") {
@@ -476,22 +492,22 @@ export default function IndicatorSearchSelector({
           <div className="px-3.5 py-2 bg-[#141722] border-b border-[#2D3148]/60 flex items-center justify-between text-[10px] text-gray-400 font-bold uppercase tracking-wider">
             <span>
               {!query.trim()
-                ? "Popular Indicators"
+                ? `All Indicators (${allIndicators.length})`
                 : isDidYouMean
-                ? "Did you mean?"
-                : "Suggested Indicators"}
+                  ? "Did you mean?"
+                  : "Suggested Indicators"}
             </span>
             <span className="text-[9px] text-gray-500 font-normal">
-              {!query.trim() ? "Or type to search" : `${results.length} found`}
+              {!query.trim() ? "Scroll or type to search" : `${results.length} found`}
             </span>
           </div>
 
           {/* Results List */}
           <div ref={listRef} className="overflow-y-auto divide-y divide-[#2D3148]/40 p-1 space-y-0.5 flex-1">
-            {/* Empty Search: Show Popular Indicators */}
+            {/* Empty Search: Show All Indicators (22 Fields + MPI) */}
             {!query.trim() && (
               <>
-                {popularIndicators.map((item, idx) => {
+                {allIndicators.map((item, idx) => {
                   const isSelected = item.id === selectedIndicator;
                   const isHighlighted = idx === highlightedIndex;
 
@@ -502,20 +518,18 @@ export default function IndicatorSearchSelector({
                       data-indicator-item
                       onClick={() => handleSelect(item.id)}
                       onMouseEnter={() => setHighlightedIndex(idx)}
-                      className={`w-full text-left px-3 py-2 rounded-lg transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-                        isSelected
-                          ? "bg-orange-500/15 border-l-2 border-orange-500"
-                          : isHighlighted
+                      className={`w-full text-left px-3 py-2 rounded-lg transition-colors cursor-pointer flex items-center justify-between gap-3 ${isSelected
+                        ? "bg-orange-500/15 border-l-2 border-orange-500"
+                        : isHighlighted
                           ? "bg-[#242838] border-l-2 border-orange-400"
                           : "hover:bg-[#242838] border-l-2 border-transparent"
-                      }`}
+                        }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <span
-                            className={`text-xs font-semibold truncate ${
-                              isSelected ? "text-orange-400 font-bold" : "text-gray-200"
-                            }`}
+                            className={`text-xs font-semibold truncate ${isSelected ? "text-orange-400 font-bold" : "text-gray-200"
+                              }`}
                           >
                             {item.label}
                           </span>
@@ -552,13 +566,12 @@ export default function IndicatorSearchSelector({
                       data-indicator-item
                       onClick={() => handleSelect(item.id)}
                       onMouseEnter={() => setHighlightedIndex(idx)}
-                      className={`w-full text-left px-3 py-2 rounded-lg transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-                        isSelected
-                          ? "bg-orange-500/15 border-l-2 border-orange-500"
-                          : isHighlighted
+                      className={`w-full text-left px-3 py-2 rounded-lg transition-colors cursor-pointer flex items-center justify-between gap-3 ${isSelected
+                        ? "bg-orange-500/15 border-l-2 border-orange-500"
+                        : isHighlighted
                           ? "bg-[#242838] border-l-2 border-orange-400"
                           : "hover:bg-[#242838] border-l-2 border-transparent"
-                      }`}
+                        }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
@@ -568,9 +581,8 @@ export default function IndicatorSearchSelector({
                             </span>
                           )}
                           <span
-                            className={`text-xs font-semibold truncate ${
-                              isSelected ? "text-orange-400 font-bold" : "text-gray-200"
-                            }`}
+                            className={`text-xs font-semibold truncate ${isSelected ? "text-orange-400 font-bold" : "text-gray-200"
+                              }`}
                           >
                             {item.label}
                           </span>
