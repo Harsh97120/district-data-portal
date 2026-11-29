@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
+import Link from "next/link";
 import type { DistrictMetrics } from "@/lib/types/district";
 import { STATE_BY_CODE } from "@/lib/constants";
 import Breadcrumb from "@/components/ui/Breadcrumb";
@@ -87,8 +88,28 @@ export default function StatePageClient({ stateCode }: StatePageClientProps) {
           </p>
         </div>
 
-        {/* Right side: stats */}
-        <div className="flex items-center">
+        {/* Right side: State Overview button + Total Districts */}
+        <div className="flex items-center gap-3">
+          <Link
+            href={`/state/${stateCode}/overview`}
+            className="px-4 py-2.5 rounded-xl bg-[#1A1D27] border border-[#2D3148] hover:border-orange-500/60 hover:bg-[#242838] text-white text-xs font-bold flex items-center gap-2 transition-all shadow-sm active:scale-95"
+          >
+            <svg
+              className="w-4 h-4 text-orange-400 flex-shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2.2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="16" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12.01" y2="8" />
+            </svg>
+            <span>State Overview</span>
+          </Link>
+
           {/* State Summary Stats: Total Districts only */}
           {metrics && totalDistricts > 0 && (
             <div className="animate-fade-in">
