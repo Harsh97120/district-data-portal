@@ -5,6 +5,8 @@ import type { DistrictMetrics } from "@/lib/types/district";
 import { METRIC_LABELS, INDICATOR_CATEGORIES, CORE_DEVELOPMENT_CATEGORIES } from "@/lib/constants";
 import { getStateAverage, getMetricsForYear } from "@/lib/ml-utils";
 import { damerauLevenshtein, jaroWinkler, normalizeStr } from "@/lib/fuzzy-search";
+import DownloadDropdown from "@/components/ui/DownloadDropdown";
+import { downloadCsv, captureAndDownloadPng } from "@/lib/export-utils";
 
 interface DataExplorerProps {
   district: DistrictMetrics;
@@ -405,9 +407,103 @@ export default function DataExplorer({ district, allDistricts }: DataExplorerPro
   const activeVal = selectedIndicator ? currentDistrict[selectedIndicator as keyof DistrictMetrics] : null;
   const valNumber = typeof activeVal === "number" ? activeVal : null;
   const stateAvg = selectedIndicator ? stateAverages[selectedIndicator] : undefined;
+  const explorerCardRef = useRef<HTMLDivElement>(null);
+
+  const handleDownloadCsv = () => {
+    const filename = selectedIndicator
+      ? `${district.district_name.toLowerCase()}_${selectedIndicator}_${explorerYear.toLowerCase()}`
+      : `${district.district_name.toLowerCase()}_all_indicators_${explorerYear.toLowerCase()}`;
+
+    if (selectedIndicator && activeMeta) {
+      const headers = [
+        "District",
+        "State",
+        "Indicator",
+        "Category",
+        "Survey Period",
+        "District Value",
+        "State Average",
+        "Unit",
+        "Data Source",
+      ];
+      const rows = [
+        [
+          currentDistrict.district_name,
+          currentDistrict.state_name,
+          activeMeta.label,
+          getCategoryLabel(selectedIndicator),
+          explorerYear === "NFHS-5" ? "NFHS-5 (2019-21)" : "NFHS-6 (2023-24)",
+          valNumber !== null ? valNumber.toFixed(1) : "NA",
+          stateAvg !== undefined ? stateAvg.toFixed(1) : "NA",
+          activeMeta.unit,
+          explorerYear === "NFHS-5" ? "NFHS-5 Survey" : "NFHS-6 Survey",
+        ],
+      ];
+      downloadCsv(filename, headers, rows, {
+        indicatorName: activeMeta.label,
+        districtName: currentDistrict.district_name,
+        districtId: currentDistrict.district_id,
+        stateName: currentDistrict.state_name,
+        stateCode: currentDistrict.state_code,
+        surveyPeriod: explorerYear,
+      });
+    } else {
+      const headers = [
+        "District",
+        "State",
+        "Indicator Key",
+        "Indicator Name",
+        "Category",
+        "Survey Period",
+        "Value",
+        "State Average",
+        "Unit",
+        "Data Source",
+      ];
+      const rows = Object.entries(METRIC_LABELS).map(([key, meta]) => {
+        const val = currentDistrict[key as keyof DistrictMetrics];
+        const num = typeof val === "number" ? val : null;
+        const sAvg = stateAverages[key];
+        return [
+          currentDistrict.district_name,
+          currentDistrict.state_name,
+          key,
+          meta.label,
+          getCategoryLabel(key),
+          explorerYear === "NFHS-5" ? "NFHS-5 (2019-21)" : "NFHS-6 (2023-24)",
+          num !== null ? num.toFixed(1) : "NA",
+          sAvg !== undefined ? sAvg.toFixed(1) : "NA",
+          meta.unit,
+          explorerYear === "NFHS-5" ? "NFHS-5 Survey" : "NFHS-6 Survey",
+        ];
+      });
+      downloadCsv(filename, headers, rows, {
+        indicatorName: "All District Indicators",
+        districtName: currentDistrict.district_name,
+        districtId: currentDistrict.district_id,
+        stateName: currentDistrict.state_name,
+        stateCode: currentDistrict.state_code,
+        surveyPeriod: explorerYear,
+      });
+    }
+  };
+
+  const handleDownloadPng = async () => {
+    const filename = selectedIndicator
+      ? `${district.district_name.toLowerCase()}_${selectedIndicator}_${explorerYear.toLowerCase()}`
+      : `${district.district_name.toLowerCase()}_data_explorer_${explorerYear.toLowerCase()}`;
+    await captureAndDownloadPng(explorerCardRef.current, filename, {
+      indicatorName: activeMeta ? activeMeta.label : "Data Explorer",
+      districtName: currentDistrict.district_name,
+      districtId: currentDistrict.district_id,
+      stateName: currentDistrict.state_name,
+      stateCode: currentDistrict.state_code,
+      surveyPeriod: explorerYear,
+    });
+  };
 
   return (
-    <div className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6">
+    <div ref={explorerCardRef} className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
           <div>
@@ -443,8 +539,12 @@ export default function DataExplorer({ district, allDistricts }: DataExplorerPro
           </div>
         </div>
 
-        {/* Search Bar + Clear / Search Another */}
-        <div className="flex items-center gap-2.5 max-w-sm w-full md:justify-end">
+        {/* Download + Search Bar + Clear / Search Another */}
+        <div className="flex items-center gap-2.5 max-w-md w-full md:justify-end">
+          <DownloadDropdown
+            onDownloadPng={handleDownloadPng}
+            onDownloadCsv={handleDownloadCsv}
+          />
           {selectedIndicator && (
             <button
               onClick={handleClearSearch}

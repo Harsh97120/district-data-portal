@@ -8,6 +8,8 @@ import { scoreMatch, damerauLevenshtein, jaroWinkler, normalizeStr } from "@/lib
 import { fetchDistrictById, fetchDistrictMetrics } from "@/lib/data-loader";
 import { logActivity } from "@/lib/activity-logger";
 import IndicatorSearchSelector from "@/components/district/IndicatorSearchSelector";
+import DownloadDropdown from "@/components/ui/DownloadDropdown";
+import { downloadCsv, captureAndDownloadPng } from "@/lib/export-utils";
 import mpiDatasetRaw from "@/public/data/mpi-data.json";
 
 interface MpiDistrictEntry {
@@ -575,8 +577,158 @@ export default function DistrictComparison({
       .slice(0, 4);
   }, [districtIndex, currentDistrict.district_id]);
 
+  const comparisonContainerRef = useRef<HTMLDivElement>(null);
+  const geographicChartRef = useRef<HTMLDivElement>(null);
+  const manualChartRef = useRef<HTMLDivElement>(null);
+
+  const handleDownloadCsv = () => {
+    if (comparisonMode === "geographic") {
+      const filename = `${currentDistrict.district_name.toLowerCase()}_geographic_comparison_${selectedIndicator}_${activePeriod.toLowerCase()}`;
+      const headers = [
+        "Mode",
+        "Visited District",
+        "Visited State",
+        "District Name",
+        "State Name",
+        "State Code",
+        "Role",
+        "Indicator",
+        "Value",
+        "Unit",
+        "Gap vs Visited",
+        "Survey Period",
+        "Data Source",
+      ];
+      const rows = geographicBars.map((bar) => {
+        const hasVal = typeof bar.value === "number" && !isNaN(bar.value);
+        let gap = "—";
+        if (!bar.isMain && hasVal && mainDistrictValue !== null) {
+          const diff = bar.value! - mainDistrictValue;
+          gap = `${diff > 0 ? "+" : ""}${diff.toFixed(1)} ${unit === "%" ? "pp" : unit}`;
+        }
+        return [
+          "Geographically Connected",
+          currentDistrict.district_name,
+          currentStateName,
+          bar.name,
+          bar.state_name,
+          bar.state_code,
+          bar.isMain ? "Visited District" : "Bordering Neighbour",
+          selectedMeta?.label || selectedIndicator,
+          hasVal && bar.value !== null ? bar.value.toFixed(1) : "NA",
+          unit,
+          gap,
+          activePeriod === "NFHS-5" ? "NFHS-5 (2019-21)" : "NFHS-6 (2023-24)",
+          "NFHS Survey",
+        ];
+      });
+
+      downloadCsv(filename, headers, rows, {
+        indicatorName: selectedMeta?.label || selectedIndicator,
+        districtName: currentDistrict.district_name,
+        districtId: currentDistrict.district_id,
+        stateName: currentStateName,
+        stateCode: currentStateCode,
+        comparisonType: "geographic",
+        comparedDistricts: geographicBars.filter((b) => !b.isMain).map((b) => b.name),
+        surveyPeriod: activePeriod,
+      });
+    } else {
+      const filename = comparisonDistrictMeta
+        ? `${currentDistrict.district_name.toLowerCase()}_vs_${comparisonDistrictMeta.name.toLowerCase()}_${selectedIndicator}_${activePeriod.toLowerCase()}`
+        : `${currentDistrict.district_name.toLowerCase()}_comparison_${selectedIndicator}_${activePeriod.toLowerCase()}`;
+      const headers = [
+        "Mode",
+        "District Name",
+        "State Name",
+        "Role",
+        "Indicator",
+        "Value",
+        "Unit",
+        "District Gap",
+        "Survey Period",
+        "Data Source",
+      ];
+      const rows = [
+        [
+          "Manual",
+          currentDistrict.district_name,
+          currentStateName,
+          "Visited District",
+          selectedMeta?.label || selectedIndicator,
+          hasCurrentVal && currentVal !== null ? currentVal.toFixed(1) : "NA",
+          unit,
+          districtGap !== null ? `${districtGap} ${unit === "%" ? "pp" : unit}` : "—",
+          activePeriod === "NFHS-5" ? "NFHS-5 (2019-21)" : "NFHS-6 (2023-24)",
+          "NFHS Survey",
+        ],
+      ];
+      if (comparisonDistrictMeta) {
+        rows.push([
+          "Manual",
+          comparisonDistrictMeta.name,
+          comparisonDistrictMeta.state_name,
+          "Comparison District",
+          selectedMeta?.label || selectedIndicator,
+          hasComparisonVal && comparisonVal !== null ? comparisonVal.toFixed(1) : "NA",
+          unit,
+          districtGap !== null ? `${districtGap} ${unit === "%" ? "pp" : unit}` : "—",
+          activePeriod === "NFHS-5" ? "NFHS-5 (2019-21)" : "NFHS-6 (2023-24)",
+          "NFHS Survey",
+        ]);
+      }
+
+      downloadCsv(filename, headers, rows, {
+        indicatorName: selectedMeta?.label || selectedIndicator,
+        districtName: currentDistrict.district_name,
+        districtId: currentDistrict.district_id,
+        stateName: currentStateName,
+        stateCode: currentStateCode,
+        comparisonType: "manual",
+        comparedDistricts: comparisonDistrictMeta ? [comparisonDistrictMeta.name] : undefined,
+        surveyPeriod: activePeriod,
+      });
+    }
+  };
+
+  const handleDownloadPng = async () => {
+    const isGeographic = comparisonMode === "geographic";
+    const targetElement = isGeographic
+      ? geographicChartRef.current
+      : manualChartRef.current || comparisonContainerRef.current;
+
+    if (!targetElement) {
+      console.warn("Target chart element not found for PNG export.");
+      return;
+    }
+
+    const filename = isGeographic
+      ? `${currentDistrict.district_name.toLowerCase()}_geographic_comparison_${selectedIndicator}_${activePeriod.toLowerCase()}`
+      : comparisonDistrictMeta
+      ? `${currentDistrict.district_name.toLowerCase()}_vs_${comparisonDistrictMeta.name.toLowerCase()}_${selectedIndicator}_${activePeriod.toLowerCase()}`
+      : `${currentDistrict.district_name.toLowerCase()}_comparison_${selectedIndicator}_${activePeriod.toLowerCase()}`;
+
+    const meta = {
+      indicatorName: selectedMeta?.label || selectedIndicator,
+      districtName: currentDistrict.district_name,
+      districtId: currentDistrict.district_id,
+      stateName: currentStateName,
+      stateCode: currentStateCode,
+      comparisonType: comparisonMode,
+      comparedDistricts:
+        isGeographic
+          ? geographicBars.filter((b) => !b.isMain).map((b) => b.name)
+          : comparisonDistrictMeta
+          ? [comparisonDistrictMeta.name]
+          : undefined,
+      surveyPeriod: activePeriod,
+    };
+
+    await captureAndDownloadPng(targetElement, filename, meta);
+  };
+
   return (
-    <div className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6 md:p-8 space-y-6 shadow-xl">
+    <div ref={comparisonContainerRef} className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6 md:p-8 space-y-6 shadow-xl">
       {/* ── Section Title & Subtitle + Comparison Mode + Dataset Selector ── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#2D3148] pb-6">
         <div>
@@ -617,11 +769,12 @@ export default function DistrictComparison({
           </p>
         </div>
 
-        {/* Dataset Period Selector (Same Period Rule Guaranteed) */}
-        <div className="flex items-center gap-2 self-start md:self-auto">
-          <span className="text-[11px] text-gray-400 font-semibold hidden sm:inline-block">
-            Dataset Period:
-          </span>
+        {/* Dataset Period Selector + Download Dropdown */}
+        <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+          <DownloadDropdown
+            onDownloadPng={handleDownloadPng}
+            onDownloadCsv={handleDownloadCsv}
+          />
           <div className="flex items-center gap-1 bg-[#0F1117] border border-[#2D3148] p-1 rounded-xl shadow-inner">
             <button
               type="button"
@@ -753,7 +906,24 @@ export default function DistrictComparison({
 
               {/* ── Vertical Column Chart (Cluster View) ───────────────────── */}
               <div className="relative pt-2 pb-2">
-                <div className="relative w-full bg-black border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl">
+                <div
+                  ref={geographicChartRef}
+                  className="relative w-full bg-black border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl"
+                >
+                  {/* Chart Top Row: Legend */}
+                  <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5 pb-3 border-b border-zinc-800/80">
+                    <div className="flex items-center gap-4 select-none">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_8px_rgba(249,115,22,0.4)]" />
+                        <span className="text-[11px] sm:text-xs font-semibold text-zinc-300">Visited District</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-blue-700 via-sky-500 to-cyan-400 shadow-[0_0_8px_rgba(14,165,233,0.3)]" />
+                        <span className="text-[11px] sm:text-xs font-semibold text-zinc-300">Neighbour Districts</span>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="relative w-full flex">
                     {/* Y-axis tick labels */}
                     <div className="w-10 sm:w-12 flex-shrink-0 flex flex-col select-none">
@@ -1117,7 +1287,40 @@ export default function DistrictComparison({
 
               {/* ── Vertical Dual-District Column Chart ── */}
               <div className="relative pt-2 pb-2">
-                <div className="relative w-full bg-black border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl">
+                <div
+                  ref={manualChartRef}
+                  className="relative w-full bg-black border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl"
+                >
+                  {/* Chart Top Row: Legend (Left) & District Gap Badge (Right) */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-5 pb-3 border-b border-zinc-800/80">
+                    {/* Left: Legend */}
+                    <div className="flex items-center gap-4 select-none">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_8px_rgba(249,115,22,0.4)]" />
+                        <span className="text-[11px] sm:text-xs font-semibold text-zinc-300">Visited District</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-blue-700 via-sky-500 to-cyan-400 shadow-[0_0_8px_rgba(14,165,233,0.3)]" />
+                        <span className="text-[11px] sm:text-xs font-semibold text-zinc-300">Comparison District</span>
+                      </div>
+                    </div>
+
+                    {/* Right: Compact District Gap Badge */}
+                    {districtGap !== null && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-zinc-800 shadow-sm select-none">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                          District Gap:
+                        </span>
+                        <span className="text-xs sm:text-sm font-black text-white tabular-nums">
+                          {districtGap}
+                        </span>
+                        <span className="text-[10px] font-bold text-zinc-400">
+                          {unit === "%" ? "pp" : unit}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="relative w-full flex">
                     {/* Y-axis tick labels */}
                     <div className="w-10 sm:w-12 flex-shrink-0 flex flex-col select-none">
@@ -1144,7 +1347,7 @@ export default function DistrictComparison({
                       </div>
 
                       {/* The 2 vertical columns with center gap */}
-                      <div className="relative z-10 flex items-start justify-center gap-6 sm:gap-16 px-2">
+                      <div className="relative z-10 flex items-start justify-center gap-10 sm:gap-20 px-2">
                         {/* Current District Column */}
                         <div className="flex flex-col items-center flex-shrink-0 w-24 sm:w-32 group">
                           {/* 1. Bar Plotting Zone: extends flush to border-b-2 line */}
@@ -1175,21 +1378,6 @@ export default function DistrictComparison({
                             <p className="text-[10px] text-zinc-400 font-medium mt-0.5">
                               {currentStateName}
                             </p>
-                          </div>
-                        </div>
-
-                        {/* Neutral Center Gap Card */}
-                        <div className="flex flex-col items-center justify-center self-center py-3.5 px-3 rounded-xl bg-zinc-900 border border-zinc-800 shadow-md text-center my-auto">
-                          <span className="text-[9px] font-extrabold uppercase tracking-widest text-zinc-400 block mb-1">
-                            District Gap
-                          </span>
-                          <div className="flex items-baseline justify-center gap-1">
-                            <span className="text-lg sm:text-xl font-black text-white tabular-nums">
-                              {districtGap !== null ? districtGap : "—"}
-                            </span>
-                            <span className="text-xs font-bold text-zinc-400">
-                              {unit === "%" ? "pp" : unit}
-                            </span>
                           </div>
                         </div>
 

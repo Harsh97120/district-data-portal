@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import type { DistrictMetrics } from "@/lib/types/district";
 import { METRIC_LABELS, INDICATOR_CATEGORIES } from "@/lib/constants";
@@ -8,6 +8,8 @@ import { getMetricsForYear, getStateAverage } from "@/lib/ml-utils";
 import { STATE_MPI_DATA } from "@/lib/mpi-state-data";
 import type { MpiDistrictRecord } from "@/lib/mpi-district-data";
 import stateBenchmarksJson from "@/public/data/state-benchmarks.json";
+import DownloadDropdown from "@/components/ui/DownloadDropdown";
+import { downloadCsv, captureAndDownloadPng } from "@/lib/export-utils";
 
 interface StateOverviewSectionProps {
   stateCode: string;
@@ -159,9 +161,64 @@ export default function StateOverviewSection({
     return Math.min(100, Math.max(0, (val / maxScale) * 100));
   };
 
+  const sectionRef = useRef<HTMLDivElement>(null);
+
+  const handleDownloadCsv = () => {
+    const filename = `${stateName.toLowerCase()}_${selectedIndicator}_${isMpi ? "mpi" : activePeriod.toLowerCase()}_rankings`;
+    const headers = [
+      "Rank",
+      "District",
+      "State",
+      "Indicator",
+      "Value",
+      "Unit",
+      "Survey Period",
+      "Data Source",
+    ];
+    const rows = [
+      [
+        "State Overall",
+        stateName,
+        stateName,
+        selectedMeta.label,
+        stateValue !== null ? stateValue.toFixed(1) : "NA",
+        unit,
+        isMpi ? "National MPI" : activePeriod,
+        isMpi ? "NITI Aayog National MPI" : `MoHFW (${activePeriod})`,
+      ],
+      ...districtRows.map((row, idx) => [
+        idx + 1,
+        row.name,
+        stateName,
+        selectedMeta.label,
+        row.value !== null ? row.value.toFixed(1) : "NA",
+        unit,
+        isMpi ? "National MPI" : activePeriod,
+        isMpi ? "NITI Aayog National MPI" : `MoHFW (${activePeriod})`,
+      ]),
+    ];
+
+    downloadCsv(filename, headers, rows, {
+      indicatorName: selectedMeta.label,
+      stateName: stateName,
+      stateCode: stateCode,
+      surveyPeriod: isMpi ? "National MPI" : activePeriod,
+    });
+  };
+
+  const handleDownloadPng = async () => {
+    const filename = `${stateName.toLowerCase()}_${selectedIndicator}_${isMpi ? "mpi" : activePeriod.toLowerCase()}_rankings`;
+    await captureAndDownloadPng(sectionRef.current, filename, {
+      indicatorName: selectedMeta.label,
+      stateName: stateName,
+      stateCode: stateCode,
+      surveyPeriod: isMpi ? "National MPI" : activePeriod,
+    });
+  };
+
   return (
-    <div className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-5 sm:p-7 shadow-xl space-y-6">
-      {/* Top Controls Row: Section Title + Indicator Dropdown + NFHS Toggle */}
+    <div ref={sectionRef} className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-5 sm:p-7 shadow-xl space-y-6">
+      {/* Top Controls Row: Section Title + Indicator Dropdown + NFHS Toggle + Download */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[#2D3148]/70">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
@@ -174,7 +231,13 @@ export default function StateOverviewSection({
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Download Dropdown */}
+          <DownloadDropdown
+            onDownloadPng={handleDownloadPng}
+            onDownloadCsv={handleDownloadCsv}
+          />
+
           {/* NFHS-5 / NFHS-6 Toggle (shown for NFHS indicators) */}
           {!isMpi && (
             <div className="flex items-center gap-1 bg-[#0F1117] border border-[#2D3148] p-1 rounded-xl self-start sm:self-auto">
@@ -272,7 +335,7 @@ export default function StateOverviewSection({
           </div>
 
           {/* Rows 2..N: All Districts in State (Blue Bars, Descending Order) */}
-          <div className="space-y-2.5 pt-1">
+          <div className="space-y-2.5 pt-1 max-h-[520px] overflow-y-auto pr-1" data-scroll-container="true">
             {districtRows.map((row) => (
               <div
                 key={row.id}

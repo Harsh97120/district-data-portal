@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { DistrictMetrics } from "@/lib/types/district";
+import DownloadDropdown from "@/components/ui/DownloadDropdown";
+import { downloadCsv, captureAndDownloadPng } from "@/lib/export-utils";
 import mpiDatasetRaw from "@/public/data/mpi-data.json";
 
 interface DistrictFingerprintProps {
@@ -113,8 +115,61 @@ export default function DistrictFingerprint({ district }: DistrictFingerprintPro
     };
   }, [district.state_code, mpiInfo]);
 
+  const fingerprintRef = useRef<HTMLDivElement>(null);
+
+  const handleDownloadCsv = () => {
+    const filename = `${district.district_name.toLowerCase()}_mpi_development_profile`;
+    const headers = [
+      "District",
+      "State",
+      "MPI Headcount Ratio (%)",
+      "National MPI (%)",
+      "State MPI (%)",
+      "National Rank",
+      "Total National Districts",
+      "State Rank",
+      "Total State Districts",
+      "Data Source",
+    ];
+    const rows = [
+      [
+        district.district_name,
+        district.state_name || mpiInfo.state_name,
+        mpiInfo.mpi_hcr !== null ? mpiInfo.mpi_hcr : "NA",
+        mpiInfo.national_mpi_hcr,
+        mpiInfo.state_mpi_hcr,
+        `#${nationalRank}`,
+        totalNationalDistricts,
+        `#${stateRank}`,
+        totalStateDistricts,
+        "NITI Aayog National MPI",
+      ],
+    ];
+
+    downloadCsv(filename, headers, rows, {
+      indicatorName: "Multidimensional Poverty Index (MPI)",
+      districtName: district.district_name,
+      districtId: district.district_id,
+      stateName: district.state_name || mpiInfo.state_name,
+      stateCode: district.state_code,
+      surveyPeriod: "National MPI",
+    });
+  };
+
+  const handleDownloadPng = async () => {
+    const filename = `${district.district_name.toLowerCase()}_mpi_development_profile`;
+    await captureAndDownloadPng(fingerprintRef.current, filename, {
+      indicatorName: "Multidimensional Poverty Index (MPI)",
+      districtName: district.district_name,
+      districtId: district.district_id,
+      stateName: district.state_name || mpiInfo.state_name,
+      stateCode: district.state_code,
+      surveyPeriod: "National MPI",
+    });
+  };
+
   return (
-    <div className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6 md:p-8 relative overflow-hidden">
+    <div ref={fingerprintRef} className="bg-[#1A1D27] border border-[#2D3148] rounded-2xl p-6 md:p-8 relative overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
         <div>
@@ -127,6 +182,13 @@ export default function DistrictFingerprint({ district }: DistrictFingerprintPro
           <p className="text-xs sm:text-sm text-gray-400 mt-1">
             Multidimensional poverty headcount ratio, demographic benchmarks, and comparative rankings
           </p>
+        </div>
+
+        <div>
+          <DownloadDropdown
+            onDownloadPng={handleDownloadPng}
+            onDownloadCsv={handleDownloadCsv}
+          />
         </div>
       </div>
 

@@ -279,6 +279,29 @@ export default function UserAccountMenu({ user, logout }: UserAccountMenuProps) 
             </Link>
 
             <Link
+              href="/profile"
+              onClick={() => setIsOpen(false)}
+              className="w-full px-3 py-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors flex items-center gap-2.5 group"
+            >
+              <svg
+                className="w-4 h-4 text-gray-400 group-hover:text-orange-400 transition-colors shrink-0"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                />
+              </svg>
+              <div className="flex-1 min-w-0">
+                <span className="font-semibold">Profile & Downloads</span>
+              </div>
+            </Link>
+
+            <Link
               href="/activity"
               onClick={() => setIsOpen(false)}
               className="w-full px-3 py-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors flex items-center gap-2.5 group"

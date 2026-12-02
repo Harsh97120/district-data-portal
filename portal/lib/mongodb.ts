@@ -91,6 +91,10 @@ export async function getDb(): Promise<Db> {
         // Activities collection indexes (scoped by userId, sorted by date)
         db.collection("activities").createIndex({ userId: 1, createdAt: -1 }, { background: true }),
         db.collection("activities").createIndex({ userId: 1, actionType: 1, createdAt: -1 }, { background: true }),
+
+        // Downloads collection indexes (scoped by userId, sorted by date)
+        db.collection("downloads").createIndex({ userId: 1, createdAt: -1 }, { background: true }),
+        db.collection("downloads").createIndex({ userId: 1, fileType: 1, createdAt: -1 }, { background: true }),
       ]);
       global._indexesInitialized = true;
     } catch (idxErr) {

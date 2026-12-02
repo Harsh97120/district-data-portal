@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import type { DistrictMetrics } from "@/lib/types/district";
 import { INDICATOR_CATEGORIES, METRIC_LABELS } from "@/lib/constants";
@@ -8,6 +8,8 @@ import { getDimensionScores, getMetricsForYear, getNormalizedScore } from "@/lib
 import { logActivity } from "@/lib/activity-logger";
 import { fetchStateBenchmarkByCode, type StateBenchmarkEntry } from "@/lib/data-loader";
 import Breadcrumb from "@/components/ui/Breadcrumb";
+import DownloadDropdown from "@/components/ui/DownloadDropdown";
+import { downloadCsv, captureAndDownloadPng } from "@/lib/export-utils";
 import {
   BarChart,
   Bar,
@@ -303,6 +305,71 @@ export default function CategoryDetailClient({
     );
   };
 
+  const chartCardRef = useRef<HTMLDivElement>(null);
+
+  const handleDownloadCsv = () => {
+    const filename = `${activeDistrict.district_name.toLowerCase()}_${categoryKey}_${activeField}_performance`;
+    const headers = [
+      "District Name",
+      "State Name",
+      "Category",
+      "Indicator Name",
+      "Survey Period",
+      "District Value",
+      "State Benchmark",
+      "Unit",
+      "District Change",
+      "Data Source",
+    ];
+    const rows = [
+      [
+        activeDistrict.district_name,
+        stateName,
+        config.label,
+        selectedMeta?.label || activeField,
+        "NFHS-5 (2019-21)",
+        districtVal5 !== null ? districtVal5.toFixed(1) : "NA",
+        stateAvg5 !== null ? stateAvg5.toFixed(1) : "NA",
+        unit,
+        "—",
+        "NFHS-5 Survey",
+      ],
+      [
+        activeDistrict.district_name,
+        stateName,
+        config.label,
+        selectedMeta?.label || activeField,
+        "NFHS-6 (2023-24)",
+        districtVal6 !== null ? districtVal6.toFixed(1) : "NA",
+        stateAvg6 !== null ? stateAvg6.toFixed(1) : "NA",
+        unit,
+        districtChange !== null ? `${districtChange > 0 ? "+" : ""}${districtChange} pp` : "—",
+        "NFHS-6 Survey",
+      ],
+    ];
+
+    downloadCsv(filename, headers, rows, {
+      indicatorName: selectedMeta?.label || activeField,
+      districtName: activeDistrict.district_name,
+      districtId: districtId,
+      stateName: stateName,
+      stateCode: stateCode,
+      surveyPeriod: "NFHS-5 & NFHS-6",
+    });
+  };
+
+  const handleDownloadPng = async () => {
+    const filename = `${activeDistrict.district_name.toLowerCase()}_${categoryKey}_${activeField}_performance`;
+    await captureAndDownloadPng(chartCardRef.current, filename, {
+      indicatorName: selectedMeta?.label || activeField,
+      districtName: activeDistrict.district_name,
+      districtId: districtId,
+      stateName: stateName,
+      stateCode: stateCode,
+      surveyPeriod: "NFHS-5 & NFHS-6",
+    });
+  };
+
   return (
     <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in text-gray-200">
       {/* ── Breadcrumb + Page Header ────────────────────────────────────────── */}
@@ -417,7 +484,7 @@ export default function CategoryDetailClient({
         </div>
 
         {/* District Survey Trend (Full Width) */}
-        <div className="w-full bg-[#0F1117]/70 border border-[#2D3148] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div ref={chartCardRef} className="w-full bg-[#0F1117]/70 border border-[#2D3148] rounded-2xl p-5 sm:p-6 space-y-4">
           {/* Chart Header & Metadata */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#2D3148]/60 pb-4">
             <div>
@@ -439,6 +506,12 @@ export default function CategoryDetailClient({
                   </span>
                 )}
               </div>
+            </div>
+            <div className="self-start sm:self-auto flex items-center">
+              <DownloadDropdown
+                onDownloadPng={handleDownloadPng}
+                onDownloadCsv={handleDownloadCsv}
+              />
             </div>
           </div>
 
