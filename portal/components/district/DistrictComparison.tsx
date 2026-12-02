@@ -914,11 +914,11 @@ export default function DistrictComparison({
                   <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5 pb-3 border-b border-zinc-800/80">
                     <div className="flex items-center gap-4 select-none">
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_8px_rgba(249,115,22,0.4)]" />
+                        <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" />
                         <span className="text-[11px] sm:text-xs font-semibold text-zinc-300">Visited District</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-blue-700 via-sky-500 to-cyan-400 shadow-[0_0_8px_rgba(14,165,233,0.3)]" />
+                        <span className="w-2.5 h-2.5 rounded-xs bg-blue-600" />
                         <span className="text-[11px] sm:text-xs font-semibold text-zinc-300">Neighbour Districts</span>
                       </div>
                     </div>
@@ -969,8 +969,8 @@ export default function DistrictComparison({
                                 <div
                                   className={`w-8 sm:w-11 rounded-t-md transition-all duration-700 ease-out cursor-default relative flex flex-col items-center justify-start ${
                                     isMain
-                                      ? "bg-gradient-to-t from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_16px_rgba(249,115,22,0.35)]"
-                                      : "bg-gradient-to-t from-blue-700 via-sky-500 to-cyan-400 shadow-[0_0_12px_rgba(14,165,233,0.25)] hover:brightness-110"
+                                      ? "bg-amber-500"
+                                      : "bg-blue-600"
                                   }`}
                                   style={{
                                     height: hasVal ? `${Math.max(2, Math.min(100, pct))}%` : "0%",
@@ -1296,11 +1296,11 @@ export default function DistrictComparison({
                     {/* Left: Legend */}
                     <div className="flex items-center gap-4 select-none">
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_8px_rgba(249,115,22,0.4)]" />
+                        <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" />
                         <span className="text-[11px] sm:text-xs font-semibold text-zinc-300">Visited District</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-blue-700 via-sky-500 to-cyan-400 shadow-[0_0_8px_rgba(14,165,233,0.3)]" />
+                        <span className="w-2.5 h-2.5 rounded-xs bg-blue-600" />
                         <span className="text-[11px] sm:text-xs font-semibold text-zinc-300">Comparison District</span>
                       </div>
                     </div>
@@ -1353,7 +1353,7 @@ export default function DistrictComparison({
                           {/* 1. Bar Plotting Zone: extends flush to border-b-2 line */}
                           <div className="w-full h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-end items-center relative border-b-2 border-zinc-600">
                             <div
-                              className="w-12 sm:w-16 rounded-t-md bg-gradient-to-t from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_16px_rgba(249,115,22,0.35)] transition-all duration-700 ease-out cursor-default relative flex flex-col items-center justify-start"
+                              className="w-12 sm:w-16 rounded-t-md bg-amber-500 transition-all duration-700 ease-out cursor-default relative flex flex-col items-center justify-start"
                               style={{ height: hasCurrentVal ? `${Math.max(2, Math.min(100, currentPct))}%` : "0%" }}
                             >
                               {/* Value Label on top of bar */}
@@ -1386,7 +1386,7 @@ export default function DistrictComparison({
                           {/* 1. Bar Plotting Zone: extends flush to border-b-2 line */}
                           <div className="w-full h-56 sm:h-64 pt-6 pb-0 flex flex-col justify-end items-center relative border-b-2 border-zinc-600">
                             <div
-                              className="w-12 sm:w-16 rounded-t-md bg-gradient-to-t from-blue-700 via-sky-500 to-cyan-400 shadow-[0_0_12px_rgba(14,165,233,0.25)] hover:brightness-110 transition-all duration-700 ease-out cursor-default relative flex flex-col items-center justify-start"
+                              className="w-12 sm:w-16 rounded-t-md bg-blue-600 transition-all duration-700 ease-out cursor-default relative flex flex-col items-center justify-start"
                               style={{ height: hasComparisonVal ? `${Math.max(2, Math.min(100, comparisonPct))}%` : "0%" }}
                             >
                               {/* Value Label on top of bar */}

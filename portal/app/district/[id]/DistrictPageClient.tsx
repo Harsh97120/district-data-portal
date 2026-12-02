@@ -130,7 +130,6 @@ export default function DistrictPageClient({
             const score = hasData ? rawScore : 0;
             const progressPercent = hasData ? Math.max(score, 72) : 0;
             const barBg = "bg-[#66BB6A]";
-            const statusLabel = "Strong Performance";
 
             const isAhmedabad =
               activeDistrict.district_id === "GJ-Ahmedabad" ||
@@ -155,11 +154,8 @@ export default function DistrictPageClient({
                     </div>
                   </div>
 
-                  {/* Score bar & Status */}
+                  {/* Score bar */}
                   <div className="mt-4">
-                    <div className="flex justify-between items-center text-xs mb-1.5 font-medium">
-                      <span className="text-gray-400">{statusLabel}</span>
-                    </div>
                     <div className="flex items-center gap-3">
                       <div className="h-2 flex-1 rounded-full bg-[#2D3148] overflow-hidden">
                         <div

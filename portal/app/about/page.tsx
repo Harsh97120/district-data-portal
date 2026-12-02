@@ -201,55 +201,39 @@ export default function AboutPage() {
 
         <hr className="border-[#2D3148]" />
 
-        {/* ── What is NFHS? ── */}
-        <section className="space-y-4">
-          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-            What is NFHS?
-          </h2>
-
-          <div className="space-y-3 text-sm sm:text-base text-gray-300 leading-relaxed max-w-3xl">
-            <p>
-              NFHS stands for the <strong className="font-bold text-white">National Family Health Survey</strong>. It is a large survey conducted across India by the Ministry of Health and Family Welfare (MoHFW) to collect information about people&apos;s health, nutrition, and family well-being.
-            </p>
-            <p>
-              The survey provides critical public health metrics for different states and districts, helping users examine district-level health trends, women&apos;s welfare, child vaccination, and healthcare access.
-            </p>
-          </div>
-        </section>
-
-        <hr className="border-[#2D3148]" />
-
-        {/* ── What is NITI Aayog & MPI? ── */}
-        <section className="space-y-4">
-          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-            What is NITI Aayog &amp; MPI?
-          </h2>
-
-          <div className="space-y-3 text-sm sm:text-base text-gray-300 leading-relaxed max-w-3xl">
-            <p>
-              <strong className="font-bold text-white">NITI Aayog</strong> (National Institution for Transforming India) is the Government of India&apos;s premier policy think tank. It publishes the official <strong className="font-bold text-white">National Multidimensional Poverty Index (MPI)</strong>.
-            </p>
-            <p>
-              The MPI measures overlapping deprivations across health, education, and standard of living. This portal displays the district MPI Headcount Ratio (HCR) to provide an authoritative benchmark of multidimensional poverty across India&apos;s states and districts.
-            </p>
-          </div>
-        </section>
-
-        <hr className="border-[#2D3148]" />
-
-        {/* ── About the Data ── */}
-        <section className="space-y-4">
+        {/* ── About the Data (NFHS, NITI Aayog MPI & Coverage) ── */}
+        <section className="space-y-5">
           <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
             About the data
           </h2>
 
-          <div className="space-y-3 text-sm sm:text-base text-gray-300 leading-relaxed max-w-3xl">
+          <div className="space-y-4 text-sm sm:text-base text-gray-300 leading-relaxed max-w-3xl">
             <p>
-              The portal integrates data from official Indian public data sources: the Ministry of Health & Family Welfare (MoHFW) National Family Health Surveys (NFHS-5 & NFHS-6) and NITI Aayog National Multidimensional Poverty Index (MPI). It presents available information in a simple format using maps, charts, and district dashboards.
+              The portal integrates official Indian public datasets from the <strong className="font-bold text-white">Ministry of Health and Family Welfare (MoHFW)</strong> and <strong className="font-bold text-white">NITI Aayog</strong>, presenting district-level indicators through interactive maps, charts, and comparison dashboards.
             </p>
-            <p>
-              The values shown on the website come from these official government datasets. Some indicators or districts may not have data available. Survey results describe the period in which the survey was conducted and may not represent the current situation.
+
+            <div className="space-y-1.5">
+              <h3 className="text-sm sm:text-base font-semibold text-white">
+                National Family Health Survey (NFHS)
+              </h3>
+              <p>
+                NFHS is a large-scale survey conducted across India by MoHFW to collect information on health, nutrition, and family well-being—helping users examine district-level trends in healthcare access, women&apos;s welfare, child vaccination, and nutrition.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-sm sm:text-base font-semibold text-white">
+                NITI Aayog &amp; Multidimensional Poverty Index (MPI)
+              </h3>
+              <p>
+                <strong className="font-bold text-white">NITI Aayog</strong> (National Institution for Transforming India), the Government of India&apos;s premier policy think tank, publishes the official <strong className="font-bold text-white">National MPI</strong>. It measures overlapping deprivations across health, education, and standard of living, and this portal displays the district MPI Headcount Ratio (HCR) as an authoritative poverty benchmark.
+              </p>
+            </div>
+
+            <p className="text-sm text-gray-400 leading-relaxed">
+              All values shown come from these official government datasets; some indicators or districts may not have data available, and survey results reflect the period in which each survey was conducted.
             </p>
+
             <div className="pt-1">
               <p className="text-sm font-medium text-white mb-2">
                 Supported survey periods:

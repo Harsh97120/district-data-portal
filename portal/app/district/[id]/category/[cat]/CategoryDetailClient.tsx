@@ -295,7 +295,7 @@ export default function CategoryDetailClient({
       <text
         x={x + width / 2}
         y={y - 8}
-        fill="#D1D5DB"
+        fill="var(--text-primary)"
         textAnchor="middle"
         fontSize={11}
         fontWeight={700}
@@ -536,20 +536,20 @@ export default function CategoryDetailClient({
               >
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="#2D3148"
+                  stroke="var(--border)"
                   vertical={false}
                   horizontal={true}
                 />
                 <XAxis
                   dataKey="category"
-                  tick={{ fill: "#D1D5DB", fontSize: 12, fontWeight: 700 }}
+                  tick={{ fill: "var(--text-primary)", fontSize: 12, fontWeight: 700 }}
                   tickLine={false}
-                  axisLine={{ stroke: "#2D3148" }}
+                  axisLine={{ stroke: "var(--border)" }}
                   dy={6}
                 />
                 <YAxis
                   domain={[0, yDomainMax]}
-                  tick={{ fill: "#9CA3AF", fontSize: 11 }}
+                  tick={{ fill: "var(--text-secondary)", fontSize: 11 }}
                   tickLine={false}
                   axisLine={false}
                   tickFormatter={(v) => `${v}${unit}`}
