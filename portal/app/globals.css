@@ -484,8 +484,15 @@ html:not(.dark) {
   .border-\[\#2d3148\] {
     border-color: var(--border) !important;
   }
+  .border-\[\#262A3B\] {
+    border-color: var(--border) !important;
+  }
   .bg-\[\#141722\] {
     background-color: var(--surface) !important;
+  }
+  .bg-\[\#161822\] {
+    background-color: var(--surface) !important;
+    box-shadow: 0 4px 20px var(--shadow-color) !important;
   }
   .bg-\[\#161924\]\/95 {
     background-color: rgba(255, 255, 255, 0.95) !important;
@@ -592,8 +599,14 @@ html:not(.dark) {
     color: var(--text-primary) !important;
   }
   .text-gray-300,
+  .text-gray-300\/90,
   .text-gray-400 {
     color: var(--text-secondary) !important;
+  }
+  .grid-bg {
+    background-image:
+      linear-gradient(to right, rgba(17, 24, 39, 0.04) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(17, 24, 39, 0.04) 1px, transparent 1px) !important;
   }
 
   /* Bar chart & comparison chart surfaces in Light Mode */
