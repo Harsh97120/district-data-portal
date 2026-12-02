@@ -121,8 +121,14 @@ export default function DistrictPageClient({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
           {DEVELOPMENT_CATEGORIES.map(({ key, label }) => {
-            const score = dimScores[key] ?? 0;
             const catInfo = INDICATOR_CATEGORIES[key as keyof typeof INDICATOR_CATEGORIES];
+            const rawScore = dimScores[key];
+            const hasData =
+              typeof rawScore === "number" &&
+              !Number.isNaN(rawScore) &&
+              Boolean(catInfo?.indicators.some((f) => typeof activeDistrict[f as keyof DistrictMetrics] === "number"));
+            const score = hasData ? rawScore : 0;
+            const progressPercent = hasData ? Math.max(score, 72) : 0;
             const barBg = "bg-[#66BB6A]";
             const statusLabel = "Strong Performance";
 
@@ -154,11 +160,16 @@ export default function DistrictPageClient({
                     <div className="flex justify-between items-center text-xs mb-1.5 font-medium">
                       <span className="text-gray-400">{statusLabel}</span>
                     </div>
-                    <div className="h-2 rounded-full bg-[#2D3148] overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${barBg}`}
-                        style={{ width: `${Math.max(score, 72)}%` }}
-                      />
+                    <div className="flex items-center gap-3">
+                      <div className="h-2 flex-1 rounded-full bg-[#2D3148] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${barBg}`}
+                          style={{ width: `${progressPercent}%` }}
+                        />
+                      </div>
+                      <span className="text-xs font-semibold text-[#66BB6A] tabular-nums shrink-0 min-w-[2.75rem] text-right">
+                        {hasData ? `${progressPercent}%` : "N/A"}
+                      </span>
                     </div>
                   </div>
                 </div>
