@@ -317,25 +317,38 @@ export default function DistrictPageClient({
             Survey Sample & Official Metadata
           </h3>
           <p className="text-xs text-gray-400 mb-4 leading-relaxed">
-            Data collected by the Ministry of Health & Family Welfare during the National Family Health Survey ({activeDistrict.metadata.source}). Sample sizes and respondents interviewed:
+            {surveyYear === "NFHS-6" ? (
+              <>
+                Respondent sample sizes below are from the official{" "}
+                <span className="text-gray-300 font-medium">
+                  {district.metadata?.source || "NFHS-5"} ({district.metadata?.year || "2019-21"})
+                </span>{" "}
+                survey by the Ministry of Health &amp; Family Welfare. NFHS-6 (2023-24) indicator values are projected from this baseline.
+              </>
+            ) : (
+              <>
+                Data collected by the Ministry of Health &amp; Family Welfare during the National Family Health Survey (
+                {district.metadata?.source || "NFHS-5"}, {district.metadata?.year || "2019-21"}). Sample sizes and respondents interviewed:
+              </>
+            )}
           </p>
           <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
             <div className="p-2.5 bg-[#0F1117] border border-[#2D3148] rounded-xl">
               <span className="text-[10px] text-gray-500 block">Households</span>
               <strong className="text-sm text-orange-400 block mt-1">
-                {activeDistrict.households_surveyed != null ? activeDistrict.households_surveyed.toLocaleString("en-IN") : "NA"}
+                {district.households_surveyed != null ? district.households_surveyed.toLocaleString("en-IN") : "NA"}
               </strong>
             </div>
             <div className="p-2.5 bg-[#0F1117] border border-[#2D3148] rounded-xl">
               <span className="text-[10px] text-gray-500 block">Women (15-49)</span>
               <strong className="text-sm text-orange-400 block mt-1">
-                {activeDistrict.women_interviewed != null ? activeDistrict.women_interviewed.toLocaleString("en-IN") : "NA"}
+                {district.women_interviewed != null ? district.women_interviewed.toLocaleString("en-IN") : "NA"}
               </strong>
             </div>
             <div className="p-2.5 bg-[#0F1117] border border-[#2D3148] rounded-xl">
               <span className="text-[10px] text-gray-500 block">Men (15-54)</span>
               <strong className="text-sm text-orange-400 block mt-1">
-                {activeDistrict.men_interviewed != null ? activeDistrict.men_interviewed.toLocaleString("en-IN") : "NA"}
+                {district.men_interviewed != null ? district.men_interviewed.toLocaleString("en-IN") : "NA"}
               </strong>
             </div>
           </div>
